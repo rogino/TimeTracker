@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -93,6 +94,13 @@ fun groupEntries(
         }
         TimeEntryPeriod(date, name, entriesOnDate)
     }
+}
+
+/// Unlike `now`, this only changes at midnight. The policy is needed for other derived states that use it,
+/// as they would otherwise be recalculated every second
+@Composable
+fun rememberToday(now: State<Instant>, zoneId: ZoneId): State<LocalDate> = remember(now, zoneId) {
+    derivedStateOf(structuralEqualityPolicy()) { now.value.atZone(zoneId).toLocalDate() }
 }
 
 @Composable
@@ -177,7 +185,7 @@ fun TimeEntryListPage(
     setTheme: (Boolean?) -> Unit = {},
 ) {
     val localContext = LocalContext.current // Use LocalContext for composable-specific context needs
-    val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
+    val today by rememberToday(now, zoneId)
     var fromLastStop by remember { mutableStateOf(false) }
     // It could be a different day when the app is next opened
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { fromLastStop = false }
@@ -437,7 +445,7 @@ fun TimeEntryListView(
     val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
 
     // `now` changes every second, but the groups only change with the entries or the date
-    val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
+    val today by rememberToday(now, zoneId)
     val groups by remember(entries, zoneId, context) {
         derivedStateOf { groupEntries(entries, zoneId, today, context) }
     }

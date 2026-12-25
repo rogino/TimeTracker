@@ -127,11 +127,11 @@ private fun TimeFields(
     val context = LocalContext.current
     val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
     val dateFormatter = remember(context, zoneId) { systemDateFormatter(context, zoneId) }
+    val today by rememberToday(now, zoneId)
 
     @Composable
     fun withDate(label: String, time: Instant): String {
         val date = time.atZone(zoneId).toLocalDate()
-        val today = now.value.atZone(zoneId).toLocalDate()
         val dateText = when (date) {
             today -> stringResource(R.string.today)
             today.minusDays(1) -> stringResource(R.string.yesterday)
