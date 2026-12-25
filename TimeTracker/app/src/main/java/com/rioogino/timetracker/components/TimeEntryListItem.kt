@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,9 @@ fun TimeEntryListItem(
             Text(
                 text = durationText,
                 style = MaterialTheme.typography.bodyMedium, // M3 Typography
-                color = MaterialTheme.colorScheme.onSurfaceVariant, // M3 Color
+                color = if (timeEntry.isOngoing) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (timeEntry.isOngoing) FontWeight.Bold else null,
                 maxLines = 1,
                 overflow = TextOverflow.Clip, // Ensure clipping
                 modifier = Modifier

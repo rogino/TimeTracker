@@ -19,11 +19,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -70,7 +68,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.durationFormatter
 import com.rioogino.timetracker.model.GodModel
@@ -259,38 +256,32 @@ fun TimeEntryListPage(
             }
         },
         bottomBar = {
-            val height = with(LocalDensity.current) { 100.dp.roundToPx() }
-            AnimatedVisibility(visible = model.currentEntry != null,
-                enter = slideInVertically { height } + fadeIn(),
-                exit = slideOutVertically { height } + fadeOut()
+            val currentEntry = model.currentEntry
+            // Keep showing the last entry while the bar slides away
+            val lastEntry = remember { mutableStateOf(currentEntry) }
+            SideEffect { if (currentEntry != null) lastEntry.value = currentEntry }
+
+            AnimatedVisibility(visible = currentEntry != null,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
             ) {
-                val bottomPaddingForCurrentEntry = max(
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-                    10.dp
-                )
+                val entry = currentEntry ?: lastEntry.value ?: return@AnimatedVisibility
                 var dropdownOpen by remember { mutableStateOf(false) }
-                Column(
-                    modifier = Modifier.combinedClickable(
-                        onClick = { model.currentEntry?.let(editEntry) },
-                        onLongClick = { dropdownOpen = true }
-                    )
-                ) {
-                    Divider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
-                    val entry = model.currentEntry ?: TimeEntry() 
-                    TimeEntryListItem(
-                        timeEntry = entry,
-                        projects = model.projects,
+                Box {
+                    CurrentEntryBar(
+                        entry = entry,
+                        project = model.projects[entry.projectId],
                         now = now,
                         zoneId = zoneId,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp) 
-                            .padding(bottom = bottomPaddingForCurrentEntry, top = 6.dp),
+                        onClick = { model.currentEntry?.let(editEntry) },
+                        onLongClick = { dropdownOpen = true },
+                        stop = { model.currentEntry?.let(stopEntry) }
                     )
                     TimeEntryListItemDropdownMenu(
                         entry = entry,
                         lastEntryStopTime = { model.lastEntryStopTime() },
                         entryCurrentlyOngoing = entry.isOngoing,
-                        isMostRecentEntry = true, 
+                        isMostRecentEntry = true,
                         expanded = dropdownOpen,
                         dismiss = { dropdownOpen = false },
                         editEntry = editEntry,
