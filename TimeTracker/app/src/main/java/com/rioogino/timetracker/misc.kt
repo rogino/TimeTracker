@@ -4,25 +4,13 @@ import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
 
 /// Log.d(A, "some message")
 val TAG = "GodModel"
-
-val newlineEtAlRegex = Regex("[\\r\\n\\t]")
 
 /// Format a duration, showing the most significant `n` components
 fun durationFormatter(duration: Duration, numComponents: Int = 2): String {
@@ -76,12 +64,6 @@ fun durationFormatter(duration: Duration, numComponents: Int = 2): String {
     return out
 }
 
-val PaddingValues.top: Dp
-    get() = calculateTopPadding()
-
-val PaddingValues.bottom: Dp
-    get() = calculateBottomPadding()
-
 fun PaddingValues(horizontal: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues =
     PaddingValues(
         start = horizontal,
@@ -90,25 +72,13 @@ fun PaddingValues(horizontal: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 0.dp): Pad
         bottom = bottom
     )
 
-val PaddingValues.horizontal: Dp
-    get() = (calculateStartPadding(LayoutDirection.Ltr) + calculateEndPadding(LayoutDirection.Ltr)) / 2
-
 fun Instant.minusDays(days: Long): Instant {
     return this.minusSeconds(60 * 60 * 24 * days)
-}
-
-fun Instant.minusDays(days: Float): Instant {
-    return this.minusSeconds((60f * 60f * 24f * days).toLong())
 }
 
 fun Instant.plusDays(days: Long): Instant {
     return this.plusSeconds(60 * 60 * 24 * days)
 }
-
-fun Instant.plusDays(days: Float): Instant {
-    return this.plusSeconds((60f * 60f * 24f * days).toLong())
-}
-
 
 fun showErrorToast(context: Context, error: Throwable) {
     Log.d(TAG, error.stackTraceToString())
@@ -118,21 +88,3 @@ fun showErrorToast(context: Context, error: Throwable) {
         Toast.LENGTH_LONG
     ).show()
 }
-
-@Composable
-fun TextFieldClearButton(textFieldValue: String, clear: () -> Unit, isFocused: Boolean) {
-    if (textFieldValue.isNotEmpty() && isFocused) {
-        IconButton(onClick = clear ) {
-            Icon(
-                Icons.Filled.Clear,
-                contentDescription = "Clear",
-                tint = MaterialTheme.colors.primary
-            )
-        }
-    }
-}
-@Composable
-fun TextFieldClearButton(textFieldValue: TextFieldValue, clear: () -> Unit, isFocused: Boolean) {
-    TextFieldClearButton(textFieldValue.text, clear, isFocused)
-}
-
