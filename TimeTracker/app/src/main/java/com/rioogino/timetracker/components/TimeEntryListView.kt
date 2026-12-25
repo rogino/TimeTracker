@@ -306,8 +306,7 @@ fun TimeEntryListPage(
                     enabled = !isUpdatingEntry,
                     start = ::startPreset,
                     fillIn = ::fillInPreset,
-                    openRunning = { model.currentEntry?.let(editEntry) },
-                    arrange = arrangePresets
+                    openRunning = { model.currentEntry?.let(editEntry) }
                 )
                 if (running != null) {
                     CurrentEntryBar(

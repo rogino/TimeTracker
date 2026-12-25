@@ -80,7 +80,6 @@
     <string name="preset">Preset</string>
     <string name="presets">Presets</string>
     <string name="arrange_presets">Arrange presets</string>
-    <string name="add_presets">Add presets</string>
     <string name="presets_order">Drag to change the order.</string>
     <string name="presets_add">To add something, open one of its entries and tap the star.</string>
     <string name="often_used">You use these often</string>

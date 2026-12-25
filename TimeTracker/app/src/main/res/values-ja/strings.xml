@@ -79,7 +79,6 @@
     <string name="preset">プリセット</string>
     <string name="presets">プリセット</string>
     <string name="arrange_presets">プリセットを並べ替え</string>
-    <string name="add_presets">プリセットを追加</string>
     <string name="presets_order">ドラッグして並べ替えます。</string>
     <string name="presets_add">追加するには、入力を開いて星をタップしてください。</string>
     <string name="often_used">よく使う項目</string>

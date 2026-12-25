@@ -67,8 +67,8 @@ fun TimeEntryListItem(
                     onLongClick = { isMenuOpen = true },
                     onClick = edit
                 )
-                .heightIn(min = 64.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(

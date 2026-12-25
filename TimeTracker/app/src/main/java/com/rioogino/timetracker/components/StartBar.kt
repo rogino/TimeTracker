@@ -43,7 +43,7 @@ import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.Project
 
 /// Without the space for the navigation bar. The bar is as high when something is running, so that nothing moves
-val BOTTOM_BAR_HEIGHT = 84.dp
+val BOTTOM_BAR_HEIGHT = 72.dp
 
 @Composable
 fun presetName(preset: Preset, projects: Map<Long, Project>): String =
@@ -58,13 +58,13 @@ fun PresetRow(
     enabled: Boolean,
     start: (Preset) -> Unit,
     fillIn: (Preset) -> Unit,
-    openRunning: () -> Unit,
-    arrange: () -> Unit
+    openRunning: () -> Unit
 ) {
+    if (presets.isEmpty()) return
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             items(presets) { preset ->
@@ -79,9 +79,6 @@ fun PresetRow(
                     onLongClick = { fillIn(preset) },
                     onClick = { if (isRunning) openRunning() else start(preset) }
                 )
-            }
-            if (presets.isEmpty()) {
-                item { Pill(text = stringResource(R.string.add_presets), onClick = arrange) }
             }
         }
     }
@@ -105,7 +102,7 @@ fun StartBar(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
                 .heightIn(min = BOTTOM_BAR_HEIGHT)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Text(stringResource(R.string.start), style = MaterialTheme.typography.titleMedium)
             Box(modifier = Modifier.weight(1f)) {
