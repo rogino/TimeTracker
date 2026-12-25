@@ -37,6 +37,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.durationFormatter
+import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TimeEntryObservable
 import com.rioogino.timetracker.model.toWholeSeconds
 import com.rioogino.timetracker.ui.theme.AppTheme
@@ -51,7 +52,7 @@ fun EditDurationView(
     allowEditing: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val start = entry.startTime ?: return
+    val start = entry.startTime
     val duration = Duration.between(start, entry.endTime ?: now.value).coerceAtLeast(Duration.ZERO)
     var showDialog by remember { mutableStateOf(false) }
 
@@ -71,12 +72,13 @@ fun EditDurationView(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        TextButton(onClick = { showDialog = true }, enabled = allowEditing) {
-            Text(
-                text = durationFormatter(duration, numComponents = 10),
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
-            )
-        }
+        Text(
+            text = durationFormatter(duration, numComponents = 10),
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+            color = if (allowEditing) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            modifier = Modifier.padding(end = 12.dp)
+        )
     }
 
     if (showDialog) {
@@ -178,7 +180,7 @@ fun EditDurationView_Preview() {
     AppTheme {
         val now = Instant.now()
         EditDurationView(
-            entry = remember { TimeEntryObservable().apply { startTime = now.minusSeconds(5025) } },
+            entry = remember { TimeEntryObservable(TimeEntry(startTime = now.minusSeconds(5025))) },
             now = remember { mutableStateOf(now) },
             allowEditing = true
         )

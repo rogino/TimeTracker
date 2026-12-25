@@ -1,10 +1,10 @@
 package com.rioogino.timetracker.model
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -54,49 +54,29 @@ data class TimeEntry(
         workspaceId = workspaceId
     )
 
-    fun toObservable() = TimeEntryObservable().also { it.copyPropertiesFromEntry(this) }
+    fun toObservable() = TimeEntryObservable(this)
 }
 
-/// An entry that is being edited
-class TimeEntryObservable {
-    var id: Long? by mutableStateOf(null)
-    var description: String by mutableStateOf("")
-    var startTime: Instant? by mutableStateOf(null)
-    var endTime: Instant? by mutableStateOf(null)
-    var projectId: Long? by mutableStateOf(null)
-    val tagNames: SnapshotStateList<String> = mutableStateListOf()
-    var workspaceId: Int? by mutableStateOf(null)
-
-    /// The entry this was made from, for the properties that can't be edited
-    private var source = TimeEntry()
+/// An entry that is being edited. `source` also has the properties that can't be edited
+class TimeEntryObservable(private val source: TimeEntry = TimeEntry()) {
+    val id: Long? get() = source.id
+    var description: String by mutableStateOf(source.description)
+    var startTime: Instant by mutableStateOf(source.startTime)
+    var endTime: Instant? by mutableStateOf(source.endTime)
+    var projectId: Long? by mutableStateOf(source.projectId)
+    val tagNames: SnapshotStateList<String> = source.tagNames.orEmpty().toMutableStateList()
 
     val isOngoing get() = endTime == null
 
-    fun toTimeEntry(): TimeEntry? {
-        return source.copy(
-            id = id,
-            description = description,
-            startTime = startTime ?: return null,
-            endTime = endTime,
-            projectId = projectId,
-            tagNames = tagNames.toList().sorted(),
-            workspaceId = workspaceId,
-            // Tasks belong to a project
-            taskId = if (projectId == source.projectId) source.taskId else null
-        )
-    }
-
-    fun copyPropertiesFromEntry(entry: TimeEntry) {
-        source = entry
-        id = entry.id
-        description = entry.description
-        startTime = entry.startTime
-        endTime = entry.endTime
-        projectId = entry.projectId
-        tagNames.clear()
-        tagNames.addAll(entry.tagNames ?: emptyList())
-        workspaceId = entry.workspaceId
-    }
+    fun toTimeEntry() = source.copy(
+        description = description,
+        startTime = startTime,
+        endTime = endTime,
+        projectId = projectId,
+        tagNames = tagNames.toList().sorted(),
+        // Tasks belong to a project
+        taskId = if (projectId == source.projectId) source.taskId else null
+    )
 }
 
 data class TogglTag(

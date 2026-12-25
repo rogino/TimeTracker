@@ -176,6 +176,12 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         composable("entries") {
+                            LaunchedEffect(vm.canReopenFailedEdit) {
+                                if (vm.canReopenFailedEdit) {
+                                    vm.reopenFailedEdit()
+                                    navController.navigate("edit_entry") { launchSingleTop = true }
+                                }
+                            }
                             TimeEntryListPage(
                                 model = vm.model,
                                 now = now,

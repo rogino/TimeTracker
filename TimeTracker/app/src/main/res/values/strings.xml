@@ -61,7 +61,6 @@
     <string name="select_date">Select date</string>
     <string name="select_time">Select time</string>
     <string name="api_error_quota_exceeded">API quota exceeded. Please try again later.</string>
-    <string name="api_error_authentication_failed">Authentication failed. Please check your credentials.</string>
     <string name="quota_remaining_format">Quota: %d</string>
     <string name="quota_resets_format">Resets in: %ds</string>
     <string name="quota_resets_in_seconds">Resets in: %ds</string>
@@ -79,7 +78,6 @@
     <string name="minutes">Minutes</string>
     <string name="duration_changes_start">This entry is still running, so its start time will change.</string>
     <string name="duration_changes_end">The end time will change.</string>
-    <string name="error_no_start_time">Set a start time.</string>
     <string name="error_end_before_start">The end time must be after the start time.</string>
     <string name="error_start_in_future">The start time can\'t be in the future.</string>
     <string name="confirm_delete_time_entry">Delete this time entry?</string>

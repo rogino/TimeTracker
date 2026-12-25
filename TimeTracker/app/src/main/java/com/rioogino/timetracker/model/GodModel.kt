@@ -63,10 +63,7 @@ class GodModel(
     val mostRecentEntry: TimeEntry? get() = timeEntries.firstOrNull()
 
     private val hasUnsavedChanges: Boolean
-        get() {
-            val entry = currentlyEditedEntry.toTimeEntry() ?: return false
-            return TogglJson.updatePayload(entry, currentlyEditedEntrySaveState) != null
-        }
+        get() = TogglJson.updatePayload(currentlyEditedEntry.toTimeEntry(), currentlyEditedEntrySaveState) != null
 
     /// Edit an existing entry, or a new one if it has no ID
     fun startEditing(entry: TimeEntry) {
@@ -74,7 +71,7 @@ class GodModel(
         currentlyEditedEntry = entry.toObservable()
     }
 
-    /// Continue editing an entry after the process was restarted
+    /// Continue editing an entry with changes that haven't been saved
     fun resumeEditing(entry: TimeEntry, original: TimeEntry?) {
         currentlyEditedEntrySaveState = original
         currentlyEditedEntry = entry.toObservable()

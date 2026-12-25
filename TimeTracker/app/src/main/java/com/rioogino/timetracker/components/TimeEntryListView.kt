@@ -387,7 +387,9 @@ fun TimeEntryListView(
         derivedStateOf {
             val layout = listState.layoutInfo
             val remaining = layout.totalItemsCount - 1 - (layout.visibleItemsInfo.lastOrNull()?.index ?: 0)
-            !listState.canScrollForward || (listState.firstVisibleItemIndex > 0 && remaining < 8)
+            // There are no items until the first layout
+            layout.totalItemsCount > 0 &&
+                (!listState.canScrollForward || (listState.firstVisibleItemIndex > 0 && remaining < 8))
         }
     }
     LaunchedEffect(isNearEnd, canLoadOlder) {

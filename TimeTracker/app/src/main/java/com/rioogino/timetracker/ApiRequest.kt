@@ -24,6 +24,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.IOException
 import java.net.ConnectException
 import java.net.UnknownHostException
@@ -37,10 +38,23 @@ interface QuotaUpdateListener {
     fun onQuotaUpdated(isPersonal: Boolean, remaining: Int, resetTimestamp: Instant?)
 }
 
-open class TogglApiException(message: String, val code: Int? = null) : Exception(message)
+open class TogglApiException(message: String, val code: Int? = null) : Exception(message) {
+    /// Toggl may have carried out the request, even though it failed
+    open val mayHaveSucceeded: Boolean get() = code != null && code >= 500
+}
 
 /// The connection failed part-way through, so Toggl may or may not have carried out the request
-class ConnectionLostException(message: String) : TogglApiException(message)
+class ConnectionLostException(message: String) : TogglApiException(message) {
+    override val mayHaveSucceeded get() = true
+}
+
+/// By default, OkHttp sends a request again if the connection fails, which could create an entry twice
+private class OneShotBody(private val body: RequestBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
+}
 
 class BasicAuthInterceptor(user: String, password: String) :
     Interceptor {
@@ -123,11 +137,12 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
 
     private suspend fun getTimeEntry(id: Long): TimeEntry = readEntry(get(url("me/time_entries/$id")))
 
-    /// Find an entry that was created by a request whose response was lost
-    suspend fun findCreatedEntry(entry: TimeEntry): TimeEntry? {
+    /// Find an entry that was created by a request whose response was lost.
+    /// `knownIds` are the entries that existed before the request
+    suspend fun findCreatedEntry(entry: TimeEntry, knownIds: Set<Long?>): TimeEntry? {
         val start = entry.startTime.toWholeSeconds()
         return getTimeEntries(start.minusSeconds(1), start.plusSeconds(2))
-            .find { it.startTime == start && it.description == entry.description }
+            .find { it.id !in knownIds && it.startTime == start && it.description == entry.description }
     }
 
     suspend fun newTimeEntry(entry: TimeEntry): TimeEntry {
@@ -178,7 +193,7 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
 
     private suspend fun send(method: String, url: HttpUrl, json: String?): String {
         val client = client ?: throw TogglApiException(message(R.string.api_error_not_authorized))
-        val body: RequestBody? = json?.toRequestBody(jsonType)
+        val body = json?.toRequestBody(jsonType)?.let { if (method == "POST") OneShotBody(it) else it }
         return execute(Request.Builder().url(url).method(method, body).build(), client)
     }
 

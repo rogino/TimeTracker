@@ -61,6 +61,38 @@ class ApiRequestTest {
     }
 
     @Test
+    fun creatingIsNotRepeatedWhenAReusedConnectionFails() {
+        var posts = 0
+        thread(isDaemon = true) {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                socket.use {
+                    val reader = it.getInputStream().bufferedReader()
+                    while (true) {
+                        val request = reader.readLine() ?: break
+                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        if (request.startsWith("POST")) {
+                            posts += 1
+                            break
+                        }
+                        it.getOutputStream().write("HTTP/1.1 200 X\r\nContent-Length: 2\r\n\r\n[]".toByteArray())
+                    }
+                }
+            }
+        }
+        call { api.getTimeEntries(start, start.plusSeconds(60)) }
+        assertThrows(ConnectionLostException::class.java) { call { api.newTimeEntry(running) } }
+        assertEquals(1, posts)
+    }
+
+    @Test
+    fun lostEntryIsNotConfusedWithExistingOnes() {
+        serve { 200 to "[${runningJson.replace("11", "10")}, $runningJson]" }
+        assertEquals(11L, call { api.findCreatedEntry(running, setOf(10L)) }?.id)
+        assertEquals(null, call { api.findCreatedEntry(running, setOf(10L, 11L)) })
+    }
+
+    @Test
     fun changesGoToTheWorkspaceOfTheEntry() {
         serve { 200 to runningJson }
         call { api.updateTimeEntry(running.copy(description = "b"), running) }

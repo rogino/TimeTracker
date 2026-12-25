@@ -139,7 +139,6 @@ fun EditEntryPage(
             allTags = model.tags,
             now = now,
             zoneId = zoneId,
-            allowEditing = !isSaving,
             isSaving = isSaving,
             timeError = timeError?.let { stringResource(it) },
             isCurrentOrNewestTimeEntry = entry.isOngoing || model.mostRecentEntry?.id == entry.id,
@@ -165,7 +164,6 @@ fun EditEntryView(
     allTags: Collection<String>,
     now: State<Instant> = mutableStateOf(Instant.now()),
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
-    allowEditing: Boolean = true,
     isSaving: Boolean = false,
     timeError: String? = null,
     isCurrentOrNewestTimeEntry: Boolean = false,
@@ -178,6 +176,7 @@ fun EditEntryView(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    val allowEditing = !isSaving
     var confirmDelete by remember { mutableStateOf(false) }
 
     if (confirmDelete) {
@@ -217,7 +216,10 @@ fun EditEntryView(
                 .fillMaxWidth(), verticalAlignment = Alignment.CenterVertically
         ) {
             if (isSaving) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             }
         }
 
@@ -270,7 +272,7 @@ fun EditEntryView(
             zoneId = zoneId,
             lastStopTime = lastEntryStopTime,
             unsetText = null,
-            setDate = { entry.startTime = it },
+            setDate = { if (it != null) entry.startTime = it },
             resolveTime = { date, time -> resolveStartTime(date, time, Instant.now(), zoneId) },
             allowEditing = allowEditing,
         )

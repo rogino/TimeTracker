@@ -60,7 +60,6 @@
     <string name="select_date">日付を選択</string>
     <string name="select_time">時間を選択</string>
     <string name="api_error_quota_exceeded">APIの利用可能回数を超えました。後でもう一度お試しください。</string>
-    <string name="api_error_authentication_failed">認証に失敗しました。認証情報を確認してください。</string>
     <string name="quota_remaining_format">残りクォータ: %d</string>
     <string name="quota_resets_format">リセットまで: %d秒</string>
     <string name="quota_resets_in_seconds">リセットまで: %d秒</string>
@@ -78,7 +77,6 @@
     <string name="minutes">分</string>
     <string name="duration_changes_start">計測中のため、開始時刻が変わります。</string>
     <string name="duration_changes_end">終了時刻が変わります。</string>
-    <string name="error_no_start_time">開始時刻を設定してください。</string>
     <string name="error_end_before_start">終了時刻は開始時刻より後にしてください。</string>
     <string name="error_start_in_future">開始時刻を未来にすることはできません。</string>
     <string name="confirm_delete_time_entry">この入力を削除しますか？</string>
