@@ -1,8 +1,10 @@
 package com.rioogino.timetracker
 
+import android.app.UiModeManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -159,6 +161,7 @@ class MainActivity : ComponentActivity() {
         vm.restoreDraft(savedInstanceState)
 
         val isDarkMode = mutableStateOf(vm.preferences.isDarkMode())
+        setStartupTheme(isDarkMode.value)
 
         handler = Handler(Looper.getMainLooper())
         updateTask = Runnable {
@@ -270,6 +273,7 @@ class MainActivity : ComponentActivity() {
                                 setTheme = {
                                     isDarkMode.value = it
                                     vm.preferences.setTheme(it)
+                                    setStartupTheme(it)
                                 }
                             )
                         }
@@ -312,6 +316,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /// The startup screen is shown by the system, which otherwise uses its own theme
+    private fun setStartupTheme(isDarkMode: Boolean?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (isDarkMode) {
+                true -> UiModeManager.MODE_NIGHT_YES
+                false -> UiModeManager.MODE_NIGHT_NO
+                null -> UiModeManager.MODE_NIGHT_AUTO
+            }
+        )
     }
 
     override fun onRestart() {
