@@ -10,7 +10,10 @@ data class Project(
     val name: String,
 
     /// Hex color code, with '#'
-    val color: String
+    val color: String,
+
+    /// False if it's archived
+    val active: Boolean = true
 ) {
     /// Compose color for the project
     val colorCompose: Color by lazy(LazyThreadSafetyMode.NONE) {

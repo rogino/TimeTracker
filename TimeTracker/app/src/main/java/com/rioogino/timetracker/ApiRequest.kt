@@ -120,8 +120,13 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
             .map(TogglTag::name)
     }
 
+    /// Includes archived projects, as entries can still be for them
     suspend fun getProjects(): List<Project> {
-        val body = get(url("workspaces/${workspaceOf(null)}/projects"))
+        val url = url("workspaces/${workspaceOf(null)}/projects").newBuilder()
+            .addQueryParameter("active", "both")
+            .addQueryParameter("per_page", "200")
+            .build()
+        val body = get(url)
         return withContext(Dispatchers.Default) { TogglJson.parseProjects(body) }
     }
 

@@ -1,6 +1,8 @@
 package com.rioogino.timetracker
 
+import com.beust.klaxon.JsonArray
 import com.rioogino.timetracker.model.TimeEntry
+import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.UnconfirmedEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -54,6 +56,16 @@ class ApiRequestTest {
     }
 
     private fun <T> call(block: suspend () -> T): T = runBlocking { withTimeout(5000) { block() } }
+
+    @Test
+    fun archivedProjectsAreIncluded() {
+        serve { 200 to """[{"id":1,"name":"a","color":"#ff0000","active":true},{"id":2,"name":"b","color":"#00ff00","active":false}]""" }
+        val projects = call { api.getProjects() }
+        assertTrue("active=both" in requests.single())
+        assertEquals(listOf(true, false), projects.map { it.active })
+        // They are also kept in the cache
+        assertEquals(projects, projects.map { TogglJson.projectToJson(it) }.let { TogglJson.projectsFrom(JsonArray(it)) })
+    }
 
     @Test
     fun connectionLostInsideResponseIsReported() {
