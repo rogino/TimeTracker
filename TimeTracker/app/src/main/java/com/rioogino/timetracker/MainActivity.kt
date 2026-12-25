@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +28,8 @@ import com.rioogino.timetracker.components.LoginView
 import com.rioogino.timetracker.components.TimeEntryListPage
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.ui.theme.AppTheme
+import java.io.IOException
+import java.security.GeneralSecurityException
 import java.time.Instant
 
 // https://developer.android.com/studio/write/java8-support-table
@@ -34,20 +37,33 @@ import java.time.Instant
 val timeTrackerPreferencesFileName = "main"
 
 class PreferenceWrapper(context: Context, fileName: String = timeTrackerPreferencesFileName) {
-    private val preferences: SharedPreferences
-    init {
-        val builder = MasterKey.Builder(context)
-        builder.setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+    private val preferences: SharedPreferences = try {
+        open(context, fileName)
+    } catch (err: GeneralSecurityException) {
+        reset(context, fileName, err)
+    } catch (err: IOException) {
+        reset(context, fileName, err)
+    }
 
-        val masterKey = builder.build()
-
-        preferences = EncryptedSharedPreferences.create(
+    private fun open(context: Context, fileName: String): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
             context,
             fileName,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+    }
+
+    /// The file can't be decrypted, such as when it was restored from another device.
+    /// Start again, as otherwise the app would crash whenever it is opened
+    private fun reset(context: Context, fileName: String, err: Exception): SharedPreferences {
+        Log.e("PreferenceWrapper", "Could not read preferences, so clearing them", err)
+        context.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit().clear().commit()
+        return open(context, fileName)
     }
 
     private val API_KEY = "API_KEY"
