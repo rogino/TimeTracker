@@ -12,7 +12,6 @@
     <string name="no_entries">No entries</string>
     <string name="stop_time_entry">Stop entry</string>
     <string name="tags">Tags</string>
-    <string name="no_project">No project</string>
     <string name="project">Project</string>
     <string name="description">Description</string>
     <string name="save">Save</string>
@@ -72,7 +71,7 @@
     <string name="add">Add</string>
     <string name="undo">Undo</string>
     <string name="next">Next</string>
-    <string name="show_all">All…</string>
+    <string name="show_all">Show all</string>
     <string name="preset">Preset</string>
     <string name="presets">Presets</string>
     <string name="arrange_presets">Arrange presets</string>

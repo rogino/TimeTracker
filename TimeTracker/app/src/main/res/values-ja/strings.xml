@@ -20,7 +20,6 @@
     <string name="error_json_not_parsed">JSON 解析不可</string>
     <string name="no_entries">入力なし</string>
     <string name="stop_time_entry">入力終了</string>
-    <string name="no_project">プロジェクトなし</string>
     <string name="project">プロジェクト</string>
     <string name="description">説明</string>
     <string name="create_time_entry">新規入力</string>
@@ -71,7 +70,7 @@
     <string name="add">追加</string>
     <string name="undo">元に戻す</string>
     <string name="next">次へ</string>
-    <string name="show_all">すべて…</string>
+    <string name="show_all">すべて表示</string>
     <string name="preset">プリセット</string>
     <string name="presets">プリセット</string>
     <string name="arrange_presets">プリセットを並べ替え</string>

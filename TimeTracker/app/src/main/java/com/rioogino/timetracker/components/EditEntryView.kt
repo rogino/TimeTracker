@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -18,12 +17,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
@@ -33,8 +32,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,12 +60,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.TimeInputState
@@ -77,7 +82,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
-/// How many projects and tags to show before the rest go in a menu
+/// More than fit on one line
 private const val MAX_PILLS = 10
 
 /// If there's less space than this, the number pad scrolls along with the rest of the page
@@ -288,33 +293,30 @@ private fun EntryDetails(entry: TimeEntryObservable, model: GodModel, isEnabled:
         title = stringResource(R.string.project),
         // Don't reorder them when one is selected
         all = remember(entry, projects) {
-            listOf(null) + projects.values.sortedBy { it.name.lowercase() }
+            projects.values.filter { it.active || it.id == entry.projectId }.sortedBy { it.name.lowercase() }
                 .recentFirst(listOf(entry.projectId) + model.timeEntries.map { it.projectId }) { it.id }
         },
-        name = { it?.name ?: stringResource(R.string.no_project) },
+        name = { it.name },
         project = { it },
-        isSelected = { it?.id == entry.projectId },
-        toggle = { entry.projectId = it?.id },
+        isSelected = { it.id == entry.projectId },
+        toggle = { entry.projectId = if (it.id == entry.projectId) null else it.id },
         isEnabled = isEnabled
     )
 
     val tags = model.tags.toList()
-    val all = remember(entry, tags) {
-        // The entry may have tags which have since been deleted
-        (tags + entry.tagNames).distinct().sortedBy { it.lowercase() }
-            .recentFirst(entry.tagNames.toList() + model.timeEntries.flatMap { it.tagNames.orEmpty() }) { it }
-    }
-    if (all.isNotEmpty()) {
-        Choices(
-            title = stringResource(R.string.tags),
-            all = all,
-            name = { it },
-            project = { null },
-            isSelected = { it in entry.tagNames },
-            toggle = { if (it in entry.tagNames) entry.tagNames.remove(it) else entry.tagNames.add(it) },
-            isEnabled = isEnabled
-        )
-    }
+    Choices(
+        title = stringResource(R.string.tags),
+        all = remember(entry, tags) {
+            // The entry may have tags which have since been deleted
+            (tags + entry.tagNames).distinct().sortedBy { it.lowercase() }
+                .recentFirst(entry.tagNames.toList() + model.timeEntries.flatMap { it.tagNames.orEmpty() }) { it }
+        },
+        name = { it },
+        isSelected = { it in entry.tagNames },
+        toggle = { if (it in entry.tagNames) entry.tagNames.remove(it) else entry.tagNames.add(it) },
+        canSelectSeveral = true,
+        isEnabled = isEnabled
+    )
 }
 
 /// Move those that were used to the start, in the order they were used in
@@ -323,61 +325,130 @@ private fun <T, K> List<T>.recentFirst(used: List<K?>, key: (T) -> K): List<T> {
     return sortedBy { item -> order.indexOf(key(item)).let { if (it == -1) Int.MAX_VALUE else it } }
 }
 
+/// As many as fit on one line, with a menu for the rest
 @Composable
 private fun <T> Choices(
     title: String,
     all: List<T>,
-    name: @Composable (T) -> String,
-    project: (T) -> Project?,
+    name: (T) -> String,
     isSelected: (T) -> Boolean,
     toggle: (T) -> Unit,
-    isEnabled: Boolean
+    isEnabled: Boolean,
+    project: (T) -> Project? = { null },
+    canSelectSeveral: Boolean = false
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-    // Include those selected from the menu
-    val shown = all.filterIndexed { index, item -> index < MAX_PILLS || isSelected(item) }
+    if (all.isEmpty()) return
+    // Those selected from the menu are moved to the start, where they can be seen
+    var moved by remember(all) { mutableStateOf(emptyList<T>()) }
+    val ordered = (moved + all).distinct()
+    var shownCount by remember { mutableIntStateOf(all.size) }
 
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
         verticalAlignment = Alignment.CenterVertically,
-        contentPadding = PaddingValues(horizontal = 16.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp)
     ) {
-        item {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        items(shown) { item ->
-            Pill(
-                text = name(item),
-                project = project(item),
-                selected = isSelected(item),
-                enabled = isEnabled,
-                onClick = { toggle(item) }
-            )
-        }
-        if (all.size > MAX_PILLS) {
-            item {
-                Box {
-                    Pill(text = stringResource(R.string.show_all), enabled = isEnabled, onClick = { showMenu = true })
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        for (item in all) {
-                            DropdownMenuItem(
-                                text = { Text(name(item)) },
-                                leadingIcon = project(item)?.let { { ColoredDot(project = it) } },
-                                trailingIcon = if (isSelected(item)) {
-                                    { Icon(Icons.Default.Check, stringResource(R.string.selected)) }
-                                } else null,
-                                onClick = {
-                                    toggle(item)
-                                    showMenu = false
-                                }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Layout(
+            contents = listOf(
+                {
+                    for (item in ordered.take(MAX_PILLS)) {
+                        key(item) {
+                            Pill(
+                                text = name(item),
+                                project = project(item),
+                                selected = isSelected(item),
+                                enabled = isEnabled,
+                                onClick = { toggle(item) }
                             )
                         }
                     }
+                },
+                {
+                    ChoicesMenu(
+                        all = all,
+                        name = name,
+                        project = project,
+                        isSelected = isSelected,
+                        toggle = {
+                            if (!isSelected(it) && ordered.indexOf(it) >= shownCount) moved = listOf(it) + moved
+                            toggle(it)
+                        },
+                        canSelectSeveral = canSelectSeveral,
+                        hidesSelected = ordered.drop(shownCount).any(isSelected),
+                        isEnabled = isEnabled
+                    )
                 }
+            ),
+            modifier = Modifier.weight(1f)
+        ) { (pills, menu), constraints ->
+            val gap = 8.dp.roundToPx()
+            // Where each would end
+            val ends = pills.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+                .runningFold(-gap) { end, width -> end + gap + width }.drop(1)
+            val allFit = pills.size == all.size && ends.last() <= constraints.maxWidth
+            val button = if (allFit) null else menu.single().measure(Constraints())
+            val available = constraints.maxWidth - if (button == null) 0 else button.width + gap
+
+            // If even the first is too long, it's cut off
+            val count = ends.count { it <= available }.coerceAtLeast(1)
+            val shown = pills.take(count).map { it.measure(Constraints(maxWidth = available)) }
+            shownCount = count
+
+            layout(constraints.maxWidth, (shown + listOfNotNull(button)).maxOf { it.height }) {
+                var x = 0
+                for (pill in shown) {
+                    pill.placeRelative(x, 0)
+                    x += pill.width + gap
+                }
+                button?.placeRelative(constraints.maxWidth - button.width, 0)
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChoicesMenu(
+    all: List<T>,
+    name: (T) -> String,
+    project: (T) -> Project?,
+    isSelected: (T) -> Boolean,
+    toggle: (T) -> Unit,
+    canSelectSeveral: Boolean,
+    hidesSelected: Boolean,
+    isEnabled: Boolean
+) {
+    val colors = MaterialTheme.colorScheme
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        FilledIconButton(
+            onClick = { isOpen = true },
+            enabled = isEnabled,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (hidesSelected) colors.primaryContainer else colors.surfaceContainerHigh,
+                contentColor = if (hidesSelected) colors.onPrimaryContainer else colors.onSurface
+            ),
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(Icons.Default.ArrowDropDown, stringResource(R.string.show_all))
+        }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            for (item in all) {
+                DropdownMenuItem(
+                    text = { Text(name(item)) },
+                    leadingIcon = project(item)?.let { { ColoredDot(project = it) } },
+                    trailingIcon = if (isSelected(item)) {
+                        { Icon(Icons.Default.Check, stringResource(R.string.selected)) }
+                    } else null,
+                    onClick = {
+                        toggle(item)
+                        if (!canSelectSeveral) isOpen = false
+                    }
+                )
             }
         }
     }
