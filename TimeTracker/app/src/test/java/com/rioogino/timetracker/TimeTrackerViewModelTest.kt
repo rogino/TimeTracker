@@ -113,7 +113,11 @@ class TimeTrackerViewModelTest {
         waitUntilIdle()
         assertFalse(vm.isEditFinished)
 
+        // It may still be tried again, so refreshing doesn't resolve it yet
         toggl.failure = { null }
+        refresh()
+        assertNull(vm.undeletedOriginal)
+
         vm.stopEditing()
         waitUntil { vm.undeletedOriginal != null }
         assertEquals(finished.id, vm.undeletedOriginal?.id)

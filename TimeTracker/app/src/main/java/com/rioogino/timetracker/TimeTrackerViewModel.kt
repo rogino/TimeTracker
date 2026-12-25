@@ -260,6 +260,8 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     /// The edit page was closed. If a change is still being saved, it will finish in the background
     fun stopEditing() {
+        // Find out if it was created, now that it won't be tried again
+        if (!isSaving && editSession in unconfirmedEntries) isOutdated = true
         editSession = null
         refreshIfStale()
     }
