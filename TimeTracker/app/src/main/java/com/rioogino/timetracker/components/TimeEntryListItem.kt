@@ -32,29 +32,23 @@ import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
 import com.rioogino.timetracker.systemTimeFormatter
 import com.rioogino.timetracker.ui.theme.AppTheme
-import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun TimeEntryListItem(
     modifier: Modifier = Modifier,
     timeEntry: TimeEntry,
     projects: Map<Long, Project>,
-    zoneId: ZoneId = Clock.systemDefaultZone().zone,
+    timeFormatter: DateTimeFormatter = systemTimeFormatter(LocalContext.current, ZoneId.systemDefault()),
     now: State<Instant> = remember { mutableStateOf(Instant.now()) } // ensure remember
 ) {
     val project = projects[timeEntry.projectId]
-    val zonedStart = ZonedDateTime.ofInstant(timeEntry.startTime, zoneId)
 
-    val context = LocalContext.current
-    val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
-
-    var timeText = zonedStart.format(timeFormatter)
+    var timeText = timeFormatter.format(timeEntry.startTime)
     timeEntry.endTime?.let { endTime ->
-        val zonedEnd = ZonedDateTime.ofInstant(endTime, zoneId)
-        timeText += " - ${zonedEnd.format(timeFormatter)}"
+        timeText += " - ${timeFormatter.format(endTime)}"
     } ?: run {
         timeText = stringResource(R.string.time_entry_started_time, timeText)
     }

@@ -1,8 +1,7 @@
 package com.rioogino.timetracker.components
 
 import android.content.res.Configuration
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,7 +41,6 @@ import java.time.Instant
 import java.time.ZoneId
 
 /// The running entry. Coloured to stand out from the list of entries above it
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CurrentEntryBar(
     entry: TimeEntry,
@@ -50,8 +48,8 @@ fun CurrentEntryBar(
     now: State<Instant>,
     zoneId: ZoneId,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
     stop: () -> Unit,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -67,7 +65,7 @@ fun CurrentEntryBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .clickable(enabled = enabled, onClickLabel = stringResource(R.string.edit_time_entry), onClick = onClick)
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
@@ -108,7 +106,7 @@ fun CurrentEntryBar(
                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1
             )
-            FilledIconButton(onClick = stop) {
+            FilledIconButton(onClick = stop, enabled = enabled) {
                 Icon(painterResource(R.drawable.ic_stop), stringResource(R.string.stop_time_entry))
             }
         }
@@ -126,7 +124,7 @@ fun CurrentEntryBar_Preview() {
             project = mockModel.projects[entry.projectId],
             now = remember { mutableStateOf(Instant.now()) },
             zoneId = ZoneId.systemDefault(),
-            onClick = {}, onLongClick = {}, stop = {}
+            onClick = {}, stop = {}
         )
     }
 }

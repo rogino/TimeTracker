@@ -3,7 +3,6 @@ package com.rioogino.timetracker.components
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +63,7 @@ import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntryObservable
 import com.rioogino.timetracker.model.mockModel
+import com.rioogino.timetracker.model.stoppedRecently
 import com.rioogino.timetracker.resolveEndTime
 import com.rioogino.timetracker.resolveStartTime
 import com.rioogino.timetracker.timeError
@@ -93,7 +93,20 @@ fun EditEntryPage(
     }
     val focusManager = LocalFocusManager.current
 
-    BackHandler(onBack = goBack)
+    var confirmDiscard by remember { mutableStateOf(false) }
+    // While saving, there is nothing to discard as it will finish in the background
+    fun goBackOrConfirm() = if (!isSaving && model.hasUnsavedChanges) confirmDiscard = true else goBack()
+
+    BackHandler(onBack = ::goBackOrConfirm)
+
+    if (confirmDiscard) {
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_discard_changes),
+            confirmText = stringResource(R.string.discard),
+            confirm = goBack,
+            dismiss = { confirmDiscard = false }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -106,7 +119,7 @@ fun EditEntryPage(
                 navigationIcon = {
                     IconButton(onClick = {
                         focusManager.clearFocus()
-                        goBack()
+                        goBackOrConfirm()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
@@ -180,21 +193,11 @@ fun EditEntryView(
     var confirmDelete by remember { mutableStateOf(false) }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.confirm_delete_time_entry)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        deleteEntry()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text(stringResource(R.string.delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
-            }
+        ConfirmDialog(
+            title = stringResource(R.string.confirm_delete_time_entry),
+            confirmText = stringResource(R.string.delete),
+            confirm = deleteEntry,
+            dismiss = { confirmDelete = false }
         )
     }
 
@@ -228,7 +231,7 @@ fun EditEntryView(
             value = entry.description,
             label = { Text(text = stringResource(R.string.description)) },
             onValueChange = {
-                if (it.contains(newlineEtAlRegex)) { // This will now use newlineEtAlRegex from LoginView.kt
+                if (it.contains(newlineEtAlRegex)) {
                     focusManager.moveFocus(FocusDirection.Down)
                 } else {
                     entry.description = it
@@ -236,7 +239,7 @@ fun EditEntryView(
             },
             enabled = allowEditing,
             trailingIcon = {
-                TextFieldClearButton( // This will now use TextFieldClearButton from LoginView.kt
+                TextFieldClearButton(
                     textFieldValue = TextFieldValue(entry.description),
                     clear = { entry.description = "" },
                     isFocused = descriptionFocused
@@ -284,7 +287,7 @@ fun EditEntryView(
             lastStopTime = null,
             unsetText = when {
                 wasRunning -> stringResource(R.string.keep_running)
-                isCurrentOrNewestTimeEntry -> stringResource(R.string.continue_time_entry)
+                isCurrentOrNewestTimeEntry -> stringResource(R.string.clear_field)
                 else -> null
             },
             setDate = { entry.endTime = it },
@@ -313,7 +316,7 @@ fun EditEntryView(
                     Text(stringResource(R.string.delete_time_entry))
                 }
             }
-            if (entry.id != null && isCurrentOrNewestTimeEntry && !entry.isOngoing) {
+            if (entry.id != null && isCurrentOrNewestTimeEntry && stoppedRecently(entry.endTime)) {
                 Button(
                     onClick = continueEntry,
                     enabled = allowEditing && timeError == null,
@@ -333,12 +336,22 @@ fun EditEntryView(
     }
 }
 
-@Deprecated("M2 Component, use M3 Button elevation parameters directly")
-class UnelevatedButtonElevation : androidx.compose.material.ButtonElevation { 
-    @Composable
-    override fun elevation(enabled: Boolean, interactionSource: InteractionSource): State<Dp> {
-        return remember { mutableStateOf(0.dp) }
-    }
+@Composable
+private fun ConfirmDialog(title: String, confirmText: String, confirm: () -> Unit, dismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    dismiss()
+                    confirm()
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text(confirmText) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } }
+    )
 }
 
 fun blendColors(c1: Color, c2: Color, t: Float): Color {

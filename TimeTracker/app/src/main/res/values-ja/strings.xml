@@ -26,7 +26,6 @@
     <string name="no_tags_selected">タグ選択なし</string>
     <string name="no_project">プロジェクトなし</string>
     <string name="no_project_selected">[プロジェクト未選択]</string>
-    <string name="unknown">不明</string>
     <string name="project">プロジェクト</string>
     <string name="description">説明</string>
     <string name="end_time">終了時刻</string>
@@ -61,7 +60,6 @@
     <string name="select_time">時間を選択</string>
     <string name="api_error_quota_exceeded">APIの利用可能回数を超えました。後でもう一度お試しください。</string>
     <string name="quota_remaining_format">残りクォータ: %d</string>
-    <string name="quota_resets_format">リセットまで: %d秒</string>
     <string name="quota_resets_in_seconds">リセットまで: %d秒</string>
     <string name="quota_resets_in_minutes">リセットまで: %d分</string>
     <string name="quota_resets_in_hours_minutes">リセットまで: %d時間%d分</string>
@@ -84,4 +82,11 @@
     <string name="error_start_in_future">開始時刻を未来にすることはできません。</string>
     <string name="confirm_delete_time_entry">この入力を削除しますか？</string>
     <string name="delete">削除</string>
+    <string name="confirm_discard_changes">変更を破棄しますか？</string>
+    <string name="discard">破棄</string>
+    <string name="show_shortcuts">ショートカットを表示</string>
+    <string name="hide_shortcuts">ショートカットを非表示</string>
+    <plurals name="change_in_minutes">
+        <item quantity="other">%1$s分</item>
+    </plurals>
 </resources>

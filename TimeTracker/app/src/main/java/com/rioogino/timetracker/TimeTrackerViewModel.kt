@@ -62,8 +62,11 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     }
 
     private val cache = ModelCache(application)
+    var isRestoringCache by mutableStateOf(true)
+        private set
     private val restoringCache = viewModelScope.launch {
         if (apiRequest.authenticated) cache.readInto(model)
+        isRestoringCache = false
     }
 
     var isRefreshing by mutableStateOf(false)

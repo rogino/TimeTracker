@@ -28,13 +28,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.pullrefresh.PullRefreshIndicator
-import androidx.compose.material.pullrefresh.pullRefresh
-import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -74,6 +71,7 @@ import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
+import com.rioogino.timetracker.model.stoppedRecently
 import com.rioogino.timetracker.model.toWholeSeconds
 import com.rioogino.timetracker.systemTimeFormatter
 import com.rioogino.timetracker.ui.theme.AppTheme
@@ -161,13 +159,14 @@ private fun formatQuotaResetTime(resetTimestamp: Instant?, now: Instant, context
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun TimeEntryListPage(
     model: GodModel,
     modifier: Modifier = Modifier,
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     now: State<Instant> = remember { mutableStateOf(Instant.now()) },
+    isRestoringCache: Boolean = false,
     isRefreshing: Boolean = false,
     isUpdatingEntry: Boolean = false,
     isLoadingOlder: Boolean = false,
@@ -266,38 +265,24 @@ fun TimeEntryListPage(
                 exit = slideOutVertically { it } + fadeOut()
             ) {
                 val entry = currentEntry ?: lastEntry.value ?: return@AnimatedVisibility
-                var dropdownOpen by remember { mutableStateOf(false) }
-                Box {
-                    CurrentEntryBar(
-                        entry = entry,
-                        project = model.projects[entry.projectId],
-                        now = now,
-                        zoneId = zoneId,
-                        onClick = { model.currentEntry?.let(editEntry) },
-                        onLongClick = { dropdownOpen = true },
-                        stop = { model.currentEntry?.let(stopEntry) }
-                    )
-                    TimeEntryListItemDropdownMenu(
-                        entry = entry,
-                        lastEntryStopTime = { model.lastEntryStopTime() },
-                        entryCurrentlyOngoing = entry.isOngoing,
-                        isMostRecentEntry = true,
-                        expanded = dropdownOpen,
-                        dismiss = { dropdownOpen = false },
-                        editEntry = editEntry,
-                        stopEntry = stopEntry,
-                        continueEntry = continueEntry
-                    )
-                }
+                CurrentEntryBar(
+                    entry = entry,
+                    project = model.projects[entry.projectId],
+                    now = now,
+                    zoneId = zoneId,
+                    enabled = !isUpdatingEntry,
+                    onClick = { model.currentEntry?.let(editEntry) },
+                    stop = { model.currentEntry?.let(stopEntry) }
+                )
             }
         }
     ) { scaffoldPaddingValues ->
-        val pullRefreshState = rememberPullRefreshState(isRefreshing, refresh)
-        Box(
+        PullToRefreshBox(
+            isRefreshing = isRefreshing || (isLoadingOlder && model.timeEntries.isEmpty()),
+            onRefresh = refresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(scaffoldPaddingValues)
-                .pullRefresh(pullRefreshState)
         ) {
             if (model.timeEntries.isNotEmpty()) {
                 TimeEntryListView(
@@ -326,7 +311,7 @@ fun TimeEntryListPage(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (!isRefreshing && !isLoadingOlder) {
+                    if (!isRestoringCache && !isRefreshing && !isLoadingOlder) {
                         Text(
                             text = stringResource(R.string.no_entries),
                             style = MaterialTheme.typography.headlineSmall
@@ -334,7 +319,6 @@ fun TimeEntryListPage(
                     }
                 }
             }
-            PullRefreshIndicator(isRefreshing || (isLoadingOlder && model.timeEntries.isEmpty()), pullRefreshState, Modifier.align(Alignment.TopCenter))
             if (isUpdatingEntry) {
                 Box(modifier = Modifier
                     .fillMaxSize()
@@ -373,6 +357,7 @@ fun TimeEntryListView(
     continueEntry: (TimeEntry) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
     val firstItemId = entries.firstOrNull()?.id
 
     // `now` changes every second, but the groups only change with the entries or the date
@@ -428,18 +413,22 @@ fun TimeEntryListView(
             items(items = group.entries, key = { it.id ?: it.startTime.toString() }) { entry -> 
                 Divider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp) 
                 var dropdownOpen by remember { mutableStateOf(false) }
+                // There is nothing in the menu for a finished entry while another is running
+                val hasMenu = entry.isOngoing || !entryCurrentlyOngoing
                 Box(
                     modifier = Modifier
                         .combinedClickable(
-                            onClick = { editEntry(entry) },
-                            onLongClick = { dropdownOpen = true }
+                            onClickLabel = stringResource(R.string.edit_time_entry),
+                            onLongClickLabel = if (hasMenu) stringResource(R.string.more) else null,
+                            onLongClick = if (hasMenu) ({ dropdownOpen = true }) else null,
+                            onClick = { editEntry(entry) }
                         )
                         .padding(horizontal = 16.dp)
                 ) {
                     TimeEntryListItem(
                         timeEntry = entry,
                         projects = projects,
-                        zoneId = zoneId,
+                        timeFormatter = timeFormatter,
                         now = now
                     )
                     TimeEntryListItemDropdownMenu(
@@ -504,9 +493,7 @@ fun TimeEntryListItemDropdownMenu(
                     onClick = { editWithStartTime(startTime = it) }
                 )
             }
-            if (isMostRecentEntry && !entry.isOngoing &&
-                entry.endTime?.isAfter(Instant.now().minusSeconds(60 * 60)) == true
-            ) {
+            if (isMostRecentEntry && stoppedRecently(entry.endTime)) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.continue_time_entry)) },
                     onClick = {

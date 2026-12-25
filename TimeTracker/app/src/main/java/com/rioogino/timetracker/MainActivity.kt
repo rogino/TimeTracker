@@ -2,11 +2,13 @@ package com.rioogino.timetracker
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -125,6 +127,10 @@ private object EncryptedPreferences {
     }
 }
 
+/// The defaults of `enableEdgeToEdge`, for navigation bars with buttons
+private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
 class MainActivity : ComponentActivity() {
     private val vm: TimeTrackerViewModel by viewModels()
     private lateinit var handler: Handler
@@ -161,7 +167,15 @@ class MainActivity : ComponentActivity() {
             }
 
             val recommendedPadding = PaddingValues(horizontal = 16.dp, top = 8.dp)
-            AppTheme(useDarkTheme = isDarkMode.value ?: isSystemInDarkTheme()) {
+            val useDarkTheme = isDarkMode.value ?: isSystemInDarkTheme()
+            // By default, the icons in the system bars follow the system's theme rather than the app's
+            LaunchedEffect(useDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { useDarkTheme },
+                    navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM) { useDarkTheme }
+                )
+            }
+            AppTheme(useDarkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -196,6 +210,7 @@ class MainActivity : ComponentActivity() {
                             TimeEntryListPage(
                                 model = vm.model,
                                 now = now,
+                                isRestoringCache = vm.isRestoringCache,
                                 isRefreshing = vm.isRefreshing,
                                 isUpdatingEntry = vm.isUpdatingEntry,
                                 isLoadingOlder = vm.isLoadingOlder,

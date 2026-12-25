@@ -75,4 +75,19 @@ class GodModelTest {
         assertNull(model.lastEntryStopTime(2))
         assertNull(GodModel(timeEntries = listOf(entry(1, 50))).lastEntryStopTime())
     }
+
+    @Test
+    fun onlyChangesMadeByTheUserAreUnsaved() {
+        val model = GodModel()
+        val draft = TimeEntry(description = "a", tagNames = listOf("z", "b"))
+        for (entry in listOf(draft, draft.copy(id = 1), draft.copy(tagNames = null))) {
+            model.startEditing(entry)
+            assertEquals(false, model.hasUnsavedChanges)
+            model.currentlyEditedEntry.description = "b"
+            assertEquals(true, model.hasUnsavedChanges)
+        }
+        // Restored after the app was closed
+        model.resumeEditing(draft, original = null)
+        assertEquals(true, model.hasUnsavedChanges)
+    }
 }
