@@ -76,11 +76,6 @@ class ApiRequest {
 
     var context: Context? = null
 
-    init {
-//        apiKey = API_KEY
-//        workspaceId = WORKSPACE_ID
-    }
-
     private fun buildClientWithAuthenticator(apiKey: String): OkHttpClient {
         return OkHttpClient.Builder()
             .addInterceptor(BasicAuthInterceptor(apiKey, "api_token"))
