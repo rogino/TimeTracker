@@ -8,6 +8,7 @@ import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.TogglTag
+import com.rioogino.timetracker.model.UnconfirmedEntry
 import com.rioogino.timetracker.model.toWholeSeconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -137,12 +138,9 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
 
     private suspend fun getTimeEntry(id: Long): TimeEntry = readEntry(get(url("me/time_entries/$id")))
 
-    /// Find an entry that was created by a request whose response was lost.
-    /// `knownIds` are the entries that existed before the request
-    suspend fun findCreatedEntry(entry: TimeEntry, knownIds: Set<Long?>): TimeEntry? {
-        val start = entry.startTime.toWholeSeconds()
-        return getTimeEntries(start.minusSeconds(1), start.plusSeconds(2))
-            .find { it.id !in knownIds && it.startTime == start && it.description == entry.description }
+    suspend fun findCreatedEntry(unconfirmed: UnconfirmedEntry): TimeEntry? {
+        val start = unconfirmed.entry.startTime.toWholeSeconds()
+        return unconfirmed.findIn(getTimeEntries(start.minusSeconds(1), start.plusSeconds(2)))
     }
 
     suspend fun newTimeEntry(entry: TimeEntry): TimeEntry {
@@ -153,9 +151,9 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
     }
 
     /// Send the differences between `entry` and `original`. If `original` is null, sends everything.
-    /// Toggl can't turn a finished entry back into a running one
-    suspend fun updateTimeEntry(entry: TimeEntry, original: TimeEntry?): TimeEntry {
-        val payload = TogglJson.updatePayload(entry, original) ?: return entry
+    /// Null if there are no differences. Toggl can't turn a finished entry back into a running one
+    suspend fun updateTimeEntry(entry: TimeEntry, original: TimeEntry?): TimeEntry? {
+        val payload = TogglJson.updatePayload(entry, original) ?: return null
         return readEntry(send("PUT", entryUrl(entry), payload))
     }
 

@@ -13,12 +13,14 @@ import com.rioogino.timetracker.model.Me
 import com.rioogino.timetracker.model.ModelCache
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
+import com.rioogino.timetracker.model.UnconfirmedEntry
 import com.rioogino.timetracker.model.toWholeSeconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
@@ -42,22 +44,23 @@ private val OLDER_ENTRIES_STEPS_DAYS = listOf(7L, 28L, 90L)
 /// Toggl rejects requests that start over three months ago. The extra day is for differences in time zone
 private fun oldestAvailable(): Instant = ZonedDateTime.now(ZoneOffset.UTC).minusMonths(3).plusDays(1).toInstant()
 
-/// A new entry that may have been created, as the response hasn't arrived or was lost.
-/// `knownIds` are the entries that existed before the request
-private class UnconfirmedEntry(val entry: TimeEntry, val knownIds: Set<Long?>)
-
 /// Changes that couldn't be saved, and the edit page was closed before that was known
 private class FailedEdit(val session: Any, val entry: TimeEntry, val original: TimeEntry?)
 
 /// Holds the app's state and makes its requests, so that neither depend on which page is open
-class TimeTrackerViewModel(application: Application) : AndroidViewModel(application) {
+class TimeTrackerViewModel @JvmOverloads constructor(
+    application: Application,
+    val preferences: PreferenceWrapper = PreferenceWrapper(application),
+    val apiRequest: ApiRequest = ApiRequest()
+) : AndroidViewModel(application) {
     val model = GodModel()
-    val preferences = PreferenceWrapper(application)
-    val apiRequest = ApiRequest().also {
-        it.context = application
-        it.quotaListener = model
-        preferences.initApiRequest(it)
+
+    init {
+        apiRequest.context = application
+        apiRequest.quotaListener = model
+        preferences.initApiRequest(apiRequest)
     }
+
     private val cache = ModelCache(application)
     private val restoringCache = viewModelScope.launch {
         if (apiRequest.authenticated) cache.readInto(model)
@@ -71,8 +74,9 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         private set
     private var reachedOldest by mutableStateOf(false)
 
-    /// The first refresh is always made, as the app may have been closed before its last changes were cached
-    private var hasRefreshed = false
+    /// If the list is known to differ from Toggl's. This may be the case when the app starts,
+    /// as it could have been closed before its last changes were cached
+    private var isOutdated = true
 
     /// Entries have been fetched back to this time
     private var oldestFetched: Instant? = null
@@ -103,6 +107,10 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
     private val failedEdits = mutableStateListOf<FailedEdit>()
     val canReopenFailedEdit: Boolean get() = failedEdits.isNotEmpty() && editSession == null
 
+    /// An entry that was continued, but which still exists next to its running copy
+    var undeletedOriginal by mutableStateOf<TimeEntry?>(null)
+        private set
+
     /// Changes should finish even if the activity is closed
     private val changeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -124,7 +132,8 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         isRefreshing = false
         isLoadingOlder = false
         isUpdatingEntry = false
-        hasRefreshed = false
+        isOutdated = true
+        undeletedOriginal = null
         editSession = null
         unconfirmedEntries.clear()
         failedEdits.clear()
@@ -138,7 +147,8 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshIfStale() {
         viewModelScope.launch {
             restoringCache.join()
-            if (!hasRefreshed || isOlderThan(model.lastUpdated, STALE_AFTER)) refresh()
+            // If it's already refreshing, that checks if the list is outdated when it finishes
+            if (!isRefreshing && (isOutdated || isOlderThan(model.lastUpdated, STALE_AFTER))) refresh()
         }
     }
 
@@ -162,7 +172,8 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
             errors.firstOrNull()?.let(::showError)
             // Don't automatically make more requests while they are failing
             loadingOlderFailed = errors.isNotEmpty()
-            if (errors.isEmpty() && model.timeEntries.isEmpty()) loadOlder()
+            if (errors.isEmpty() && isOutdated) refresh()
+            else if (errors.isEmpty() && model.timeEntries.isEmpty()) loadOlder()
         }
     }
 
@@ -192,18 +203,39 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         val now = Instant.now()
         // Go back to the last refresh if it was longer ago, so that there is no gap in the list
         val from = minOf(now.minusDays(REFRESH_DAYS), model.lastUpdated ?: now)
-        fetchEntries(maxOf(from, oldestAvailable()), now.plusDays(1))
+        isOutdated = false
+        try {
+            fetchEntries(maxOf(from, oldestAvailable()), now.plusDays(1))
+        } catch (err: Exception) {
+            isOutdated = true
+            throw err
+        }
         model.lastUpdated = now
-        hasRefreshed = true
-        // If they were created, they are now in the list
-        unconfirmedEntries.keys.removeAll { it is TimeEntry }
+        resolveUnconfirmedEntries()
+    }
+
+    /// After a refresh, entries that were created are in the list
+    private fun resolveUnconfirmedEntries() {
+        // These may be tried again
+        val openSessions = failedEdits.map { it.session } + editSession
+        if (changeScope.coroutineContext.job.children.any()) return
+
+        for ((key, unconfirmed) in unconfirmedEntries.toMap()) {
+            if (key in openSessions) continue
+            unconfirmedEntries.remove(key)
+            val original = model.timeEntries.find { it.id == unconfirmed.replaces?.id }
+            if (original != null && unconfirmed.findIn(model.timeEntries) != null) undeletedOriginal = original
+        }
     }
 
     /// Returns the number of entries in the period
     private suspend fun fetchEntries(from: Instant, until: Instant): Int {
-        val knownIds: Set<Long?> = model.timeEntries.mapTo(HashSet()) { it.id }
+        // Entries that were only just saved may not be in Toggl's list yet
+        val oneMinuteAgo = Instant.now().minusSeconds(60)
+        val removableIds = model.timeEntries.filter { it.lastUpdated == null || it.lastUpdated < oneMinuteAgo }
+            .mapTo(HashSet()) { it.id }
         val entries = apiRequest.getTimeEntries(from, until)
-        model.mergeEntries(entries, from, until, knownIds)
+        model.mergeEntries(entries, from, until, removableIds)
         oldestFetched = minOf(oldestFetched ?: from, from)
         return entries.size
     }
@@ -228,9 +260,8 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
 
     /// The edit page was closed. If a change is still being saved, it will finish in the background
     fun stopEditing() {
-        val mayHaveCreated = !isSaving && editSession?.let(unconfirmedEntries::remove) != null
         editSession = null
-        if (mayHaveCreated) refresh() else refreshIfStale()
+        refreshIfStale()
     }
 
     fun saveDraft(outState: Bundle) {
@@ -252,12 +283,13 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         fun entry(key: String) = savedInstanceState.getString(key)?.let(TogglJson::parseEntry)
 
         val draft = entry(KEY_DRAFT) ?: return
+        val original = entry(KEY_DRAFT_ORIGINAL)
         val session = Any()
         openEditSession(session)
-        model.resumeEditing(draft, entry(KEY_DRAFT_ORIGINAL))
+        model.resumeEditing(draft, original)
         entry(KEY_UNCONFIRMED)?.let {
             val knownIds = savedInstanceState.getLongArray(KEY_UNCONFIRMED_KNOWN_IDS)
-            unconfirmedEntries[session] = UnconfirmedEntry(it, knownIds?.toSet().orEmpty())
+            unconfirmedEntries[session] = UnconfirmedEntry(it, knownIds?.toSet().orEmpty(), replaces = original)
         }
     }
 
@@ -265,7 +297,7 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         when {
             original == null -> create(entry, session)
             entry.isOngoing && !original.isOngoing -> replaceWithRunningEntry(entry, session)
-            else -> model.addOrUpdate(apiRequest.updateTimeEntry(entry, original))
+            else -> apiRequest.updateTimeEntry(entry, original)?.let(model::addOrUpdate)
         }
     }
 
@@ -275,11 +307,10 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         when {
             original == null -> create(stopped, session)
             // It was already stopped, and the end time was then cleared on the edit page
-            !original.isOngoing -> model.addOrUpdate(apiRequest.updateTimeEntry(stopped, original))
+            !original.isOngoing -> apiRequest.updateTimeEntry(stopped, original)?.let(model::addOrUpdate)
             else -> {
-                val saved = apiRequest.updateTimeEntry(entry, original)
-                model.addOrUpdate(saved)
-                model.addOrUpdate(apiRequest.stopTimeEntry(saved))
+                apiRequest.updateTimeEntry(entry, original)?.let(model::addOrUpdate)
+                model.addOrUpdate(apiRequest.stopTimeEntry(entry))
             }
         }
     }
@@ -293,6 +324,16 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun continueEntry(entry: TimeEntry) = updateFromList { replaceWithRunningEntry(entry, entry) }
 
+    fun deleteUndeletedOriginal() = updateFromList {
+        val original = undeletedOriginal
+        undeletedOriginal = null
+        if (original != null) deleteOriginal(original)
+    }
+
+    fun keepUndeletedOriginal() {
+        undeletedOriginal = null
+    }
+
     private fun edit(action: suspend (entry: TimeEntry, original: TimeEntry?, session: Any) -> Unit) {
         val session = editSession
         if (isSaving || session == null) return
@@ -301,7 +342,10 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
         isSaving = true
         changeScope.launch {
             val error = attempt { action(entry, original, session) }
-            if (error != null) showError(error)
+            if (error != null) {
+                if (mayHaveChanged(error)) isOutdated = true
+                showError(error)
+            }
             if (session === editSession) {
                 isSaving = false
                 isEditFinished = error == null
@@ -319,45 +363,71 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
             isUpdatingEntry = false
             if (error != null) {
                 showError(error)
-                if ((error as? TogglApiException)?.mayHaveSucceeded == true) refresh()
+                if (mayHaveChanged(error)) {
+                    isOutdated = true
+                    refreshIfStale()
+                }
             }
         }
     }
 
+    /// If Toggl's entries may differ from the list after this error: either the change was made,
+    /// or the entry was deleted elsewhere
+    private fun mayHaveChanged(error: Exception) =
+        error is TogglApiException && (error.mayHaveSucceeded || error.code == 404)
+
     /// `attemptKey` must be the same when trying again to create an entry, and different for all other entries
-    private suspend fun create(entry: TimeEntry, attemptKey: Any) {
-        val existing = unconfirmedEntries[attemptKey]?.let { apiRequest.findCreatedEntry(it.entry, it.knownIds) }
+    private suspend fun create(entry: TimeEntry, attemptKey: Any, replaces: TimeEntry? = null) {
+        val existing = unconfirmedEntries[attemptKey]?.let { apiRequest.findCreatedEntry(it) }
         val created = if (existing != null) {
             val changed = entry.copy(
                 id = existing.id,
                 workspaceId = existing.workspaceId,
                 endTime = entry.endTime ?: existing.endTime
             )
-            apiRequest.updateTimeEntry(changed, existing)
+            apiRequest.updateTimeEntry(changed, existing) ?: existing
         } else {
             // Set before the request, as the app could be closed before there is a response
-            unconfirmedEntries[attemptKey] = UnconfirmedEntry(entry, model.timeEntries.mapTo(HashSet()) { it.id })
+            val unconfirmed = UnconfirmedEntry(entry, model.timeEntries.mapTo(HashSet()) { it.id }, replaces)
+            unconfirmedEntries[attemptKey] = unconfirmed
             try {
                 apiRequest.newTimeEntry(entry)
             } catch (err: TogglApiException) {
-                if (!err.mayHaveSucceeded) unconfirmedEntries.remove(attemptKey)
-                throw err
+                if (!err.mayHaveSucceeded) {
+                    unconfirmedEntries.remove(attemptKey)
+                    throw err
+                }
+                // Often only the response is lost, in which case there is no need to try again
+                val created = try {
+                    apiRequest.findCreatedEntry(unconfirmed)
+                } catch (_: TogglApiException) {
+                    null
+                }
+                created ?: throw err
             }
         }
         unconfirmedEntries.remove(attemptKey)
         model.addOrUpdate(created)
         // Toggl stops the running entry when another is started
-        if (model.timeEntries.count { it.isOngoing } > 1) refresh()
+        if (model.timeEntries.count { it.isOngoing } > 1) {
+            isOutdated = true
+            refreshIfStale()
+        }
     }
 
     /// Toggl can't make a finished entry run again, so replace it with a copy that is running
     private suspend fun replaceWithRunningEntry(entry: TimeEntry, attemptKey: Any) {
-        create(entry.copy(id = null, endTime = null), attemptKey)
+        create(entry.copy(id = null, endTime = null), attemptKey, replaces = entry)
+        deleteOriginal(entry)
+    }
+
+    private suspend fun deleteOriginal(entry: TimeEntry) {
         try {
             delete(entry)
         } catch (err: TogglApiException) {
-            // Failing here would invite another attempt, and so another copy
-            showError(TogglApiException(getApplication<Application>().getString(R.string.error_original_not_deleted)))
+            // Failing the whole change would invite another attempt, and so another copy
+            showError(err)
+            undeletedOriginal = entry
         }
     }
 

@@ -70,7 +70,10 @@
     <string name="quota_resets_now">Resets: Now</string>
     <string name="quota_unknown">Quota: Unknown</string>
     <string name="resets_unknown">Resets: Unknown</string>
-    <string name="error_original_not_deleted">The original entry could not be deleted. Delete it to avoid counting it twice.</string>
+    <string name="undeleted_original_title">Delete the original entry?</string>
+    <string name="undeleted_original_message">\"%1$s\" (%2$s) was continued as a new entry, but the original is still there, so this time is counted twice.</string>
+    <string name="delete_original">Delete original</string>
+    <string name="keep_both">Keep both</string>
     <string name="load_older_entries">Load older entries</string>
     <string name="keep_running">Keep running</string>
     <string name="duration">Duration</string>

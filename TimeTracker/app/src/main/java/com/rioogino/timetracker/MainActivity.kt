@@ -26,6 +26,7 @@ import androidx.security.crypto.MasterKey
 import com.rioogino.timetracker.components.EditEntryPage
 import com.rioogino.timetracker.components.LoginView
 import com.rioogino.timetracker.components.TimeEntryListPage
+import com.rioogino.timetracker.components.UndeletedOriginalDialog
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.io.IOException
@@ -36,35 +37,8 @@ import java.time.Instant
 
 val timeTrackerPreferencesFileName = "main"
 
-class PreferenceWrapper(context: Context, fileName: String = timeTrackerPreferencesFileName) {
-    private val preferences: SharedPreferences = try {
-        open(context, fileName)
-    } catch (err: GeneralSecurityException) {
-        reset(context, fileName, err)
-    } catch (err: IOException) {
-        reset(context, fileName, err)
-    }
-
-    private fun open(context: Context, fileName: String): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            fileName,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    /// The file can't be decrypted, such as when it was restored from another device.
-    /// Start again, as otherwise the app would crash whenever it is opened
-    private fun reset(context: Context, fileName: String, err: Exception): SharedPreferences {
-        Log.e("PreferenceWrapper", "Could not read preferences, so clearing them", err)
-        context.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit().clear().commit()
-        return open(context, fileName)
-    }
+class PreferenceWrapper(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(EncryptedPreferences.openOrReset(context, timeTrackerPreferencesFileName))
 
     private val API_KEY = "API_KEY"
     private val WORKSPACE_ID = "WORKSPACE_ID"
@@ -120,6 +94,36 @@ class PreferenceWrapper(context: Context, fileName: String = timeTrackerPreferen
     }
 }
 
+private object EncryptedPreferences {
+    fun openOrReset(context: Context, fileName: String): SharedPreferences = try {
+        open(context, fileName)
+    } catch (err: GeneralSecurityException) {
+        reset(context, fileName, err)
+    } catch (err: IOException) {
+        reset(context, fileName, err)
+    }
+
+    private fun open(context: Context, fileName: String): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            context,
+            fileName,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    /// The file can't be decrypted, such as when it was restored from another device.
+    /// Start again, as otherwise the app would crash whenever it is opened
+    private fun reset(context: Context, fileName: String, err: Exception): SharedPreferences {
+        Log.e("PreferenceWrapper", "Could not read preferences, so clearing them", err)
+        context.getSharedPreferences(fileName, Context.MODE_PRIVATE).edit().clear().commit()
+        return open(context, fileName)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private val vm: TimeTrackerViewModel by viewModels()
@@ -181,6 +185,13 @@ class MainActivity : ComponentActivity() {
                                     vm.reopenFailedEdit()
                                     navController.navigate("edit_entry") { launchSingleTop = true }
                                 }
+                            }
+                            vm.undeletedOriginal?.let {
+                                UndeletedOriginalDialog(
+                                    original = it,
+                                    delete = vm::deleteUndeletedOriginal,
+                                    keep = vm::keepUndeletedOriginal
+                                )
                             }
                             TimeEntryListPage(
                                 model = vm.model,

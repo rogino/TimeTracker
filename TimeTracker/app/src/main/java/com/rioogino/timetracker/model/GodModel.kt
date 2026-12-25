@@ -89,14 +89,14 @@ class GodModel(
     /**
      * Merge entries from the server, which are all those that started from `from` until just before `until`.
      *
-     * Entries in `knownIds` that the server did not return have been deleted elsewhere. It should
-     * contain the IDs from before the request was made, as entries may have been added since then
+     * Entries in `removableIds` that the server did not return have been deleted elsewhere. It should not
+     * contain entries added since the request was made
      */
-    fun mergeEntries(fetched: List<TimeEntry>, from: Instant, until: Instant, knownIds: Set<Long?>) {
+    fun mergeEntries(fetched: List<TimeEntry>, from: Instant, until: Instant, removableIds: Set<Long?>) {
         val merged = timeEntries.associateBy { it.id }.toMutableMap()
         val fetchedIds = fetched.mapTo(HashSet()) { it.id }
         merged.values.removeAll {
-            it.id in knownIds && it.id !in fetchedIds && it.startTime >= from && it.startTime < until
+            it.id in removableIds && it.id !in fetchedIds && it.startTime >= from && it.startTime < until
         }
 
         for (entry in fetched) {

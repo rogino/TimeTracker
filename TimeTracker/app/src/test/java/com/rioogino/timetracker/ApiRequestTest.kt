@@ -1,6 +1,7 @@
 package com.rioogino.timetracker
 
 import com.rioogino.timetracker.model.TimeEntry
+import com.rioogino.timetracker.model.UnconfirmedEntry
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -88,8 +89,8 @@ class ApiRequestTest {
     @Test
     fun lostEntryIsNotConfusedWithExistingOnes() {
         serve { 200 to "[${runningJson.replace("11", "10")}, $runningJson]" }
-        assertEquals(11L, call { api.findCreatedEntry(running, setOf(10L)) }?.id)
-        assertEquals(null, call { api.findCreatedEntry(running, setOf(10L, 11L)) })
+        assertEquals(11L, call { api.findCreatedEntry(UnconfirmedEntry(running, setOf(10L), replaces = null)) }?.id)
+        assertEquals(null, call { api.findCreatedEntry(UnconfirmedEntry(running, setOf(10L, 11L), replaces = null)) })
     }
 
     @Test
@@ -102,7 +103,7 @@ class ApiRequestTest {
 
     @Test
     fun nothingIsSentIfNothingChanged() {
-        assertEquals(running, call { api.updateTimeEntry(running, running) })
+        assertEquals(null, call { api.updateTimeEntry(running, running) })
         assertTrue(requests.isEmpty())
     }
 
