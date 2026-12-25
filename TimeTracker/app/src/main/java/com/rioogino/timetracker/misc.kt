@@ -30,7 +30,7 @@ fun durationFormatter(duration: Duration, numComponents: Int = 2): String {
         Pair(60, "s"),
         Pair(60, "m"),
         Pair(24, "h"),
-        Pair(7, "d")
+        Pair(Int.MAX_VALUE, "d")
     )
 
     var bla = false

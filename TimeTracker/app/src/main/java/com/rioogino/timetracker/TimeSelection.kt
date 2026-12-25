@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import java.text.SimpleDateFormat
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -23,18 +24,26 @@ fun LocalDate.toPickerMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().
 
 fun dateFromPickerMillis(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
 
+/// Only move a picked time to another day if it's within this long of the current or start time. Otherwise,
+/// it's more likely to be a mistake, such as picking PM instead of AM
+private val MAX_ON_ANOTHER_DAY = Duration.ofHours(12)
+
 /// The start time when picking only a time of day. Shortly after midnight, 23:50 means yesterday
 fun resolveStartTime(date: LocalDate, time: LocalTime, now: Instant, zoneId: ZoneId): Instant {
-    val start = date.atTime(time).atZone(zoneId).toInstant()
-    return if (start > now) date.minusDays(1).atTime(time).atZone(zoneId).toInstant() else start
+    fun onDay(offset: Long) = date.plusDays(offset).atTime(time).atZone(zoneId).toInstant()
+
+    return if (onDay(0) > now && Duration.between(onDay(-1), now) < MAX_ON_ANOTHER_DAY) onDay(-1) else onDay(0)
 }
 
 /// The end time when picking only a time of day. Uses the day before or after `date` if only that is
 /// after the start and not in the future, for entries that continue past midnight
-fun resolveEndTime(date: LocalDate, time: LocalTime, start: Instant?, now: Instant, zoneId: ZoneId): Instant {
+fun resolveEndTime(date: LocalDate, time: LocalTime, start: Instant, now: Instant, zoneId: ZoneId): Instant {
     fun onDay(offset: Long) = date.plusDays(offset).atTime(time).atZone(zoneId).toInstant()
+    fun isPossible(end: Instant) = end > start && end <= now
 
-    return listOf(0L, -1L, 1L).map(::onDay).firstOrNull { (start == null || it > start) && it <= now }
+    if (isPossible(onDay(0))) return onDay(0)
+    return listOf(onDay(-1), onDay(1))
+        .firstOrNull { isPossible(it) && Duration.between(start, it) < MAX_ON_ANOTHER_DAY }
         ?: onDay(0)
 }
 

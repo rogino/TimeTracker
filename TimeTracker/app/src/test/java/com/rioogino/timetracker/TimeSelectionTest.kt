@@ -49,6 +49,14 @@ class TimeSelectionTest {
     }
 
     @Test
+    fun mistakesDoNotBecomeEntriesOfAboutADay() {
+        // 9:30 PM instead of AM
+        assertEquals(at(today, "21:30"), resolveStartTime(today, LocalTime.of(21, 30), at(today, "10:30"), zone))
+        // Changing the end of an earlier entry to before its start
+        assertEquals(at(yesterday, "11:00"), endAt("11:00", yesterday, at(yesterday, "14:00"), at(today, "15:00")))
+    }
+
+    @Test
     fun reasonsATimeCantBeSaved() {
         val now = at(today, "10:00")
         assertEquals(null, timeError(now, null, now.minusMillis(900)))
