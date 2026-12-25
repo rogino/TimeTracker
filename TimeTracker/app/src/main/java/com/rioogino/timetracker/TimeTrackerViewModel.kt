@@ -365,11 +365,18 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         model.addOrUpdate(stopped)
         showMessage(
             text(R.string.message_stopped_at, timeText(stopped.endTime ?: Instant.now())),
-            MessageAction(text(R.string.undo)) { continueEntry(stopped) }
+            undo { replaceWithRunningEntry(stopped, stopped) }
         )
     }
 
-    fun continueEntry(entry: TimeEntry) = updateFromList { replaceWithRunningEntry(entry, entry) }
+    /// Keep a finished entry running, as if it was never stopped
+    fun continueEntry(entry: TimeEntry) = updateFromList {
+        val running = replaceWithRunningEntry(entry, entry)
+        showMessage(
+            text(R.string.message_continued, nameOf(running)),
+            undo { latest(running).let { update(it.copy(endTime = entry.endTime), it) } }
+        )
+    }
 
     /// Start something, or ask what to do if another entry is running
     fun requestStart(preset: Preset, fromLastStop: Boolean = false) {
@@ -621,9 +628,10 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     }
 
     /// Toggl can't make a finished entry run again, so replace it with a copy that is running
-    private suspend fun replaceWithRunningEntry(entry: TimeEntry, attemptKey: Any) {
-        create(entry.copy(id = null, endTime = null), attemptKey, replaces = entry)
+    private suspend fun replaceWithRunningEntry(entry: TimeEntry, attemptKey: Any): TimeEntry {
+        val running = create(entry.copy(id = null, endTime = null), attemptKey, replaces = entry)
         deleteOriginal(entry)
+        return running
     }
 
     private suspend fun deleteOriginal(entry: TimeEntry) {

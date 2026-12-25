@@ -388,6 +388,15 @@ class TimeTrackerViewModelTest {
     }
 
     @Test
+    fun undoesContinuing() {
+        vm.continueEntry(finished)
+        waitUntilIdle()
+        assertContinued()
+        undo()
+        assertEquals(finished.endTime, toggl.entries.values.single().endTime)
+    }
+
+    @Test
     fun presetsAreKeptAfterLoggingOut() {
         val others = listOf(Preset("One"), Preset("Two"))
         (others + preset).forEach { vm.addPreset(it) }

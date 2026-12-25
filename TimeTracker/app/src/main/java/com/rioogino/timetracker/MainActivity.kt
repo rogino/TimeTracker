@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
                                 stopEntry = vm::stopEntry,
                                 start = vm::requestStart,
                                 fillIn = { preset, fromLastStop -> edit(vm.newEntry(preset, fromLastStop)) },
+                                continueEntry = vm::continueEntry,
                                 arrangePresets = { navController.navigate("presets") { launchSingleTop = true } },
                                 logout = {
                                     vm.logout()

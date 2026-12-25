@@ -169,6 +169,7 @@ fun TimeEntryListPage(
     stopEntry: (TimeEntry) -> Unit = {},
     start: (preset: Preset, fromLastStop: Boolean) -> Unit = { _, _ -> },
     fillIn: (preset: Preset, fromLastStop: Boolean) -> Unit = { _, _ -> },
+    continueEntry: (TimeEntry) -> Unit = {},
     arrangePresets: () -> Unit = {},
     logout: () -> Unit = {},
     isDarkMode: Boolean? = null,
@@ -335,7 +336,6 @@ fun TimeEntryListPage(
                     modifier = modifier,
                     entries = model.timeEntries,
                     projects = model.projects,
-                    canStart = !isUpdatingEntry,
                     zoneId = zoneId,
                     now = now,
                     isLoadingOlder = isLoadingOlder,
@@ -343,8 +343,18 @@ fun TimeEntryListPage(
                     loadingOlderFailed = loadingOlderFailed,
                     loadOlder = loadOlder,
                     editEntry = editEntry,
-                    start = ::startPreset,
-                    fillIn = ::fillInPreset
+                    entryMenu = { entry, close ->
+                        EntryMenuItems(
+                            entry = entry,
+                            model = model,
+                            zoneId = zoneId,
+                            enabled = !isUpdatingEntry,
+                            start = { fromLastStop -> start(Preset(entry), fromLastStop) },
+                            continueEntry = { continueEntry(entry) },
+                            fillIn = { fillInPreset(Preset(entry)) },
+                            close = close
+                        )
+                    }
                 )
             } else {
                 Column(
@@ -366,13 +376,47 @@ fun TimeEntryListPage(
     }
 }
 
+@Composable
+private fun EntryMenuItems(
+    entry: TimeEntry,
+    model: GodModel,
+    zoneId: ZoneId,
+    enabled: Boolean,
+    start: (fromLastStop: Boolean) -> Unit,
+    continueEntry: () -> Unit,
+    fillIn: () -> Unit,
+    close: () -> Unit
+) {
+    @Composable
+    fun Item(text: String, action: () -> Unit) = DropdownMenuItem(
+        text = { Text(text) },
+        enabled = enabled,
+        onClick = {
+            close()
+            action()
+        }
+    )
+
+    Item(stringResource(R.string.start_now)) { start(false) }
+    if (model.currentEntry == null) {
+        model.lastEntryStopTime()?.let {
+            val time = recentTimeText(LocalContext.current, it, zoneId)
+            Item(stringResource(R.string.start_at_last_stop, time)) { start(true) }
+        }
+        val stoppedRecently = entry.endTime?.isAfter(Instant.now().minusSeconds(60 * 60)) == true
+        if (stoppedRecently && entry.id == model.mostRecentEntry?.id) {
+            Item(stringResource(R.string.keep_running), continueEntry)
+        }
+    }
+    Item(stringResource(R.string.new_entry_like_this), fillIn)
+}
+
 /// All entries, except for the running one. The total for today is in the top bar
 @Composable
 fun TimeEntryListView(
     modifier: Modifier = Modifier,
     entries: SnapshotStateList<TimeEntry>,
     projects: SnapshotStateMap<Long, Project>,
-    canStart: Boolean = true,
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     now: State<Instant> = remember { mutableStateOf(Instant.now()) },
     isLoadingOlder: Boolean = false,
@@ -380,8 +424,7 @@ fun TimeEntryListView(
     loadingOlderFailed: Boolean = false,
     loadOlder: () -> Unit = {},
     editEntry: (TimeEntry) -> Unit = {},
-    start: (Preset) -> Unit = {},
-    fillIn: (Preset) -> Unit = {}
+    entryMenu: @Composable (entry: TimeEntry, close: () -> Unit) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
@@ -440,10 +483,8 @@ fun TimeEntryListView(
                     timeEntry = entry,
                     project = projects[entry.projectId],
                     timeFormatter = timeFormatter,
-                    canStart = canStart,
                     edit = { editEntry(entry) },
-                    start = { start(Preset(entry)) },
-                    fillIn = { fillIn(Preset(entry)) }
+                    menu = { close -> entryMenu(entry, close) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
             }
