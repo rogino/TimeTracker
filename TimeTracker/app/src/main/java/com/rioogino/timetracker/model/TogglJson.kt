@@ -73,6 +73,32 @@ object TogglJson {
         mapOf("id" to project.id, "name" to project.name, "color" to project.color)
     )
 
+    fun presetsToJson(presets: List<Preset>): String = JsonArray(
+        presets.map {
+            JsonObject(
+                mapOf(
+                    "description" to it.description,
+                    "project_id" to it.projectId,
+                    "tags" to JsonArray(it.tagNames),
+                    "billable" to it.billable,
+                    "task_id" to it.taskId,
+                    "workspace_id" to it.workspaceId
+                )
+            )
+        }
+    ).toJsonString()
+
+    fun parsePresets(json: String): List<Preset> = parseList(json) {
+        Preset(
+            description = it.string("description").orEmpty(),
+            projectId = it.number("project_id"),
+            tagNames = (it["tags"] as? JsonArray<*>).orEmpty().filterIsInstance<String>(),
+            billable = it.boolean("billable") ?: false,
+            taskId = it.number("task_id"),
+            workspaceId = it.number("workspace_id")?.toInt()
+        )
+    }
+
     /// Body for creating an entry
     fun createPayload(entry: TimeEntry, workspaceId: Int): String {
         val payload = JsonObject(
