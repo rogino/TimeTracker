@@ -71,6 +71,11 @@
     <string name="undo">元に戻す</string>
     <string name="next">次へ</string>
     <string name="show_all">すべて表示</string>
+    <string name="edit_list">リストを編集…</string>
+    <string name="projects_and_tags">プロジェクトとタグ</string>
+    <string name="projects">プロジェクト</string>
+    <string name="projects_explanation">オフにするとTogglでアーカイブされます。入力は残ります。</string>
+    <string name="tags_explanation">選択肢に表示しないタグをオフにします。この端末にのみ適用されます。</string>
     <string name="preset">プリセット</string>
     <string name="presets">プリセット</string>
     <string name="arrange_presets">プリセットを並べ替え</string>

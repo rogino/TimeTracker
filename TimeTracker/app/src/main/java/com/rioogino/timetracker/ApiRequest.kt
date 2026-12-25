@@ -3,6 +3,7 @@ package com.rioogino.timetracker
 import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
+import com.beust.klaxon.JsonObject
 import com.rioogino.timetracker.model.Me
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
@@ -128,6 +129,13 @@ class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
             .build()
         val body = get(url)
         return withContext(Dispatchers.Default) { TogglJson.parseProjects(body) }
+    }
+
+    /// Archive or restore a project
+    suspend fun setProjectActive(project: Project, active: Boolean): Project {
+        val url = url("workspaces/${workspaceOf(null)}/projects/${project.id}")
+        val body = send("PUT", url, JsonObject(mapOf("active" to active)).toJsonString())
+        return TogglJson.parseProject(body) ?: throw TogglApiException(message(R.string.error_json_not_parsed))
     }
 
     /// Get entries which started from `startDate` until just before `endDate`

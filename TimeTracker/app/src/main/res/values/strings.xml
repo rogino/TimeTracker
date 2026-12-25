@@ -72,6 +72,11 @@
     <string name="undo">Undo</string>
     <string name="next">Next</string>
     <string name="show_all">Show all</string>
+    <string name="edit_list">Edit list…</string>
+    <string name="projects_and_tags">Projects and tags</string>
+    <string name="projects">Projects</string>
+    <string name="projects_explanation">Turning a project off archives it in Toggl. Its entries are kept.</string>
+    <string name="tags_explanation">Turn off tags you don\'t want to choose from. This only affects this phone.</string>
     <string name="preset">Preset</string>
     <string name="presets">Presets</string>
     <string name="arrange_presets">Arrange presets</string>

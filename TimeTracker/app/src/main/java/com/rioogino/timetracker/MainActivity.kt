@@ -30,6 +30,7 @@ import androidx.security.crypto.MasterKey
 import com.rioogino.timetracker.components.EditEntryPage
 import com.rioogino.timetracker.components.LoginView
 import com.rioogino.timetracker.components.PresetsPage
+import com.rioogino.timetracker.components.ProjectsAndTagsPage
 import com.rioogino.timetracker.components.SwitchEntrySheet
 import com.rioogino.timetracker.components.TimeEntryListPage
 import com.rioogino.timetracker.components.UndeletedOriginalDialog
@@ -55,6 +56,7 @@ class PreferenceWrapper(private val preferences: SharedPreferences) {
     private val WORKSPACE_ID = "WORKSPACE_ID"
     private val THEME = "COLOR_THEME"
     private val PRESETS = "PRESETS"
+    private val HIDDEN_TAGS = "HIDDEN_TAGS"
 
     fun initApiRequest(apiRequest: ApiRequest) {
         val key = preferences.getString(API_KEY, null)
@@ -104,6 +106,13 @@ class PreferenceWrapper(private val preferences: SharedPreferences) {
 
     fun setPresets(workspaceId: Int, presets: List<Preset>) {
         preferences.edit().putString("${PRESETS}_$workspaceId", TogglJson.presetsToJson(presets)).apply()
+    }
+
+    fun getHiddenTags(workspaceId: Int): Set<String> =
+        preferences.getStringSet("${HIDDEN_TAGS}_$workspaceId", null)?.toSet().orEmpty()
+
+    fun setHiddenTags(workspaceId: Int, tags: Set<String>) {
+        preferences.edit().putStringSet("${HIDDEN_TAGS}_$workspaceId", tags).apply()
     }
 
     fun clearCredentials() {
@@ -186,6 +195,8 @@ class MainActivity : ComponentActivity() {
                 navController.popBackStack("entries", inclusive = false)
             }
 
+            fun openLists() = navController.navigate("projects_and_tags") { launchSingleTop = true }
+
             val recommendedPadding = PaddingValues(horizontal = 16.dp, top = 8.dp)
             val useDarkTheme = isDarkMode.value ?: isSystemInDarkTheme()
             // By default, the icons in the system bars follow the system's theme rather than the app's
@@ -264,6 +275,7 @@ class MainActivity : ComponentActivity() {
                                 fillIn = { preset, fromLastStop -> edit(vm.newEntry(preset, fromLastStop)) },
                                 continueEntry = vm::continueEntry,
                                 arrangePresets = { navController.navigate("presets") { launchSingleTop = true } },
+                                openLists = ::openLists,
                                 logout = {
                                     vm.logout()
                                     navController.navigate("login") {
@@ -285,6 +297,7 @@ class MainActivity : ComponentActivity() {
                             EditEntryPage(
                                 model = vm.model,
                                 presets = vm.presets,
+                                hiddenTags = vm.hiddenTags,
                                 now = now,
                                 isSaving = vm.isSaving,
                                 save = vm::saveEditedEntry,
@@ -297,6 +310,7 @@ class MainActivity : ComponentActivity() {
                                 deleteEntry = vm::deleteEditedEntry,
                                 addPreset = { vm.addPreset(it) },
                                 removePreset = { vm.removePreset(it) },
+                                openLists = ::openLists,
                                 goBack = ::closeEditPage
                             )
                         }
@@ -311,6 +325,17 @@ class MainActivity : ComponentActivity() {
                                 remove = { vm.removePreset(it, offerUndo = true) },
                                 move = vm::movePreset,
                                 goBack = { navController.popBackStack("entries", inclusive = false) }
+                            )
+                        }
+                        composable("projects_and_tags") {
+                            ProjectsAndTagsPage(
+                                projects = vm.model.projects,
+                                tags = vm.model.tags,
+                                hiddenTags = vm.hiddenTags,
+                                updatingProjects = vm.updatingProjects,
+                                setProjectActive = vm::setProjectActive,
+                                setTagHidden = vm::setTagHidden,
+                                goBack = { navController.popBackStack("projects_and_tags", inclusive = true) }
                             )
                         }
                     }

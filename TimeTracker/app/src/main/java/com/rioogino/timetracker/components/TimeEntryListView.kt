@@ -171,6 +171,7 @@ fun TimeEntryListPage(
     fillIn: (preset: Preset, fromLastStop: Boolean) -> Unit = { _, _ -> },
     continueEntry: (TimeEntry) -> Unit = {},
     arrangePresets: () -> Unit = {},
+    openLists: () -> Unit = {},
     logout: () -> Unit = {},
     isDarkMode: Boolean? = null,
     setTheme: (Boolean?) -> Unit = {},
@@ -231,6 +232,13 @@ fun TimeEntryListPage(
                                 }
                             )
                         }
+                        DropdownMenuItem(
+                            text = { Text(text = stringResource(R.string.projects_and_tags)) },
+                            onClick = {
+                                close()
+                                openLists()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.logout)) },
                             onClick = logout

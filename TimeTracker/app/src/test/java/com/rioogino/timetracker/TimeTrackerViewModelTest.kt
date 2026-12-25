@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Looper
 import com.rioogino.timetracker.FakeToggl.Failure
 import com.rioogino.timetracker.model.Preset
+import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.toWholeSeconds
 import org.junit.After
@@ -394,6 +395,39 @@ class TimeTrackerViewModelTest {
         assertContinued()
         undo()
         assertEquals(finished.endTime, toggl.entries.values.single().endTime)
+    }
+
+    @Test
+    fun archivesAndRestoresAProject() {
+        val project = Project(50, "Thesis", "#ff0000")
+        toggl.projects[50] = project
+        vm.refresh(includeProjects = true)
+        waitUntilIdle()
+
+        fun setActive(active: Boolean) {
+            vm.setProjectActive(vm.model.projects[50]!!, active)
+            waitUntil { vm.updatingProjects.isEmpty() }
+        }
+        setActive(false)
+        assertEquals(project.copy(active = false), toggl.projects[50])
+        assertEquals(project.copy(active = false), vm.model.projects[50])
+
+        toggl.failure = { Failure.REFUSE }
+        setActive(true)
+        assertFalse(vm.model.projects[50]!!.active)
+        toggl.failure = { null }
+        setActive(true)
+        assertTrue(vm.model.projects[50]!!.active)
+    }
+
+    @Test
+    fun hiddenTagsAreRemembered() {
+        vm.setTagHidden("old", true)
+        vm.setTagHidden("older", true)
+        vm.setTagHidden("old", false)
+        val preferences = vm.preferences
+        assertEquals(setOf("older"), preferences.getHiddenTags(1))
+        assertEquals(setOf("older"), TimeTrackerViewModel(application, preferences, ApiRequest(toggl.url)).hiddenTags)
     }
 
     @Test

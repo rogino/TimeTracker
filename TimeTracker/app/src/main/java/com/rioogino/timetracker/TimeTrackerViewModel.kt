@@ -15,6 +15,7 @@ import com.rioogino.timetracker.model.Message
 import com.rioogino.timetracker.model.MessageAction
 import com.rioogino.timetracker.model.ModelCache
 import com.rioogino.timetracker.model.Preset
+import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.UnconfirmedEntry
@@ -72,8 +73,15 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     /// Presets in the order chosen by the user
     val presets = mutableStateListOf<Preset>()
 
+    /// Tags which aren't offered when editing an entry. Toggl can't archive tags like it can projects
+    var hiddenTags by mutableStateOf(emptySet<String>())
+        private set
+
+    /// Those being archived or restored
+    val updatingProjects = mutableStateListOf<Long>()
+
     init {
-        loadPresets()
+        loadWorkspacePreferences()
     }
 
     private val cache = ModelCache(application)
@@ -145,7 +153,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     fun onLogin(me: Me) {
         preferences.saveCredentials(me.apiToken, me.defaultWorkspaceId)
-        loadPresets()
+        loadWorkspacePreferences()
         refresh(includeProjects = true)
     }
 
@@ -157,6 +165,8 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         cache.clear()
         model.clear()
         presets.clear()
+        hiddenTags = emptySet()
+        updatingProjects.clear()
         oldestFetched = null
         reachedOldest = false
         loadingOlderFailed = false
@@ -495,9 +505,11 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     private fun timeText(time: Instant) = recentTimeText(getApplication(), time, ZoneId.systemDefault())
 
-    private fun loadPresets() {
+    private fun loadWorkspacePreferences() {
+        val workspaceId = apiRequest.defaultWorkspaceId ?: return
         presets.clear()
-        apiRequest.defaultWorkspaceId?.let { presets.addAll(preferences.getPresets(it)) }
+        presets.addAll(preferences.getPresets(workspaceId))
+        hiddenTags = preferences.getHiddenTags(workspaceId)
     }
 
     private fun savePresets() {
@@ -530,6 +542,20 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     fun movePreset(from: Int, to: Int) {
         presets.add(to, presets.removeAt(from))
         savePresets()
+    }
+
+    fun setTagHidden(tag: String, isHidden: Boolean) {
+        hiddenTags = if (isHidden) hiddenTags + tag else hiddenTags - tag
+        apiRequest.defaultWorkspaceId?.let { preferences.setHiddenTags(it, hiddenTags) }
+    }
+
+    fun setProjectActive(project: Project, active: Boolean) {
+        if (project.id in updatingProjects) return
+        updatingProjects.add(project.id)
+        changeScope.launch {
+            attempt { model.projects[project.id] = apiRequest.setProjectActive(project, active) }?.let(::showError)
+            updatingProjects.remove(project.id)
+        }
     }
 
     fun deleteUndeletedOriginal() = updateFromList {

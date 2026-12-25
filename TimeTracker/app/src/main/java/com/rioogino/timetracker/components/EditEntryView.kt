@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -95,6 +96,7 @@ private val MIN_HEIGHT_FOR_FIXED_NUMBER_PAD = 580.dp
 fun EditEntryPage(
     model: GodModel,
     presets: List<Preset>,
+    hiddenTags: Set<String> = emptySet(),
     now: State<Instant> = mutableStateOf(Instant.now()),
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     isSaving: Boolean = false,
@@ -104,6 +106,7 @@ fun EditEntryPage(
     deleteEntry: () -> Unit = {},
     addPreset: (Preset) -> Unit = {},
     removePreset: (Preset) -> Unit = {},
+    openLists: () -> Unit = {},
     goBack: () -> Unit = {}
 ) {
     val entry = model.currentlyEditedEntry
@@ -214,7 +217,7 @@ fun EditEntryPage(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 8.dp)
                 ) {
-                    EntryDetails(entry, model, isEnabled = !isSaving)
+                    EntryDetails(entry, model, hiddenTags, isEnabled = !isSaving, openLists)
                     if (scrollsAsOne) Times()
                 }
                 if (!scrollsAsOne) Times()
@@ -262,7 +265,13 @@ fun EditEntryPage(
 }
 
 @Composable
-private fun EntryDetails(entry: TimeEntryObservable, model: GodModel, isEnabled: Boolean) {
+private fun EntryDetails(
+    entry: TimeEntryObservable,
+    model: GodModel,
+    hiddenTags: Set<String>,
+    isEnabled: Boolean,
+    openLists: () -> Unit
+) {
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(entry) {
@@ -304,14 +313,15 @@ private fun EntryDetails(entry: TimeEntryObservable, model: GodModel, isEnabled:
         project = { it },
         isSelected = { it.id == entry.projectId },
         toggle = { entry.projectId = if (it.id == entry.projectId) null else it.id },
-        isEnabled = isEnabled
+        isEnabled = isEnabled,
+        openLists = openLists
     )
 
-    val tags = model.tags.toList()
+    val tags = model.tags - hiddenTags
     Choices(
         title = stringResource(R.string.tags),
         all = remember(entry, tags) {
-            // The entry may have tags which have since been deleted
+            // The entry may have tags which have since been hidden or deleted
             (tags + entry.tagNames).distinct().sortedBy { it.lowercase() }
                 .recentFirst(entry.tagNames.toList() + model.timeEntries.flatMap { it.tagNames.orEmpty() }) { it }
         },
@@ -319,7 +329,8 @@ private fun EntryDetails(entry: TimeEntryObservable, model: GodModel, isEnabled:
         isSelected = { it in entry.tagNames },
         toggle = { if (it in entry.tagNames) entry.tagNames.remove(it) else entry.tagNames.add(it) },
         canSelectSeveral = true,
-        isEnabled = isEnabled
+        isEnabled = isEnabled,
+        openLists = openLists
     )
 }
 
@@ -338,6 +349,7 @@ private fun <T> Choices(
     isSelected: (T) -> Boolean,
     toggle: (T) -> Unit,
     isEnabled: Boolean,
+    openLists: () -> Unit,
     project: (T) -> Project? = { null },
     canSelectSeveral: Boolean = false
 ) {
@@ -388,7 +400,8 @@ private fun <T> Choices(
                         },
                         canSelectSeveral = canSelectSeveral,
                         hidesSelected = ordered.drop(shownCount).any(isSelected),
-                        isEnabled = isEnabled
+                        isEnabled = isEnabled,
+                        openLists = openLists
                     )
                 }
             ),
@@ -428,7 +441,8 @@ private fun <T> ChoicesMenu(
     toggle: (T) -> Unit,
     canSelectSeveral: Boolean,
     hidesSelected: Boolean,
-    isEnabled: Boolean
+    isEnabled: Boolean,
+    openLists: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
@@ -462,6 +476,14 @@ private fun <T> ChoicesMenu(
                     }
                 )
             }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.edit_list)) },
+                onClick = {
+                    isOpen = false
+                    openLists()
+                }
+            )
         }
     }
 }

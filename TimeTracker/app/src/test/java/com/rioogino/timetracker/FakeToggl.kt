@@ -2,6 +2,7 @@ package com.rioogino.timetracker
 
 import com.beust.klaxon.JsonArray
 import com.beust.klaxon.JsonObject
+import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
 import okhttp3.HttpUrl
@@ -27,6 +28,7 @@ class FakeToggl : AutoCloseable {
 
     val url: HttpUrl = "http://127.0.0.1:${server.localPort}/api/v9/".toHttpUrl()
     val entries = ConcurrentHashMap<Long, TimeEntry>()
+    val projects = ConcurrentHashMap<Long, Project>()
 
     /// Such as `POST` or `GET me/time_entries`
     val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -84,6 +86,13 @@ class FakeToggl : AutoCloseable {
         val entry = id?.let(entries::get)
         fun ok(entry: TimeEntry) = 200 to TogglJson.entryToJson(entry).toJsonString()
 
+        if ("projects" in url.pathSegments) {
+            if (method == "PUT") projects.computeIfPresent(id!!) { _, project ->
+                project.copy(active = TogglJson.parseObject(body)!!.boolean("active")!!)
+            }
+            val found = projects.values.map(TogglJson::projectToJson)
+            return 200 to if (id == null) JsonArray(found).toJsonString() else found.single { it["id"] == id }.toJsonString()
+        }
         return when {
             method == "GET" && "time_entries" in url.pathSegments && id == null -> {
                 val from = Instant.parse(url.queryParameter("start_date"))

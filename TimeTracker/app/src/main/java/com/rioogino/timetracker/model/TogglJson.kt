@@ -27,6 +27,7 @@ object TogglJson {
     fun parseTags(json: String): List<TogglTag> = parseList(json, ::tagFrom)
 
     fun parseEntry(json: String): TimeEntry? = parseObject(json)?.let(::entryFrom)
+    fun parseProject(json: String): Project? = parseObject(json)?.let(::projectFrom)
 
     fun parseMe(json: String): Me? = parseObject(json)?.let {
         Me(
