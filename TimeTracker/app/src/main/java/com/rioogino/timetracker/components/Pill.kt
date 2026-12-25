@@ -2,6 +2,7 @@ package com.rioogino.timetracker.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,6 +31,7 @@ fun Pill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     project: Project? = null,
+    showClient: Boolean = false,
     selected: Boolean? = null,
     enabled: Boolean = true,
     onClickLabel: String? = null,
@@ -62,13 +65,28 @@ fun Pill(
                 ColoredDot(project = project)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 180.dp)
-            )
+            Column(modifier = Modifier.widthIn(max = 180.dp)) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (showClient) ClientName(project)
+            }
         }
     }
+}
+
+/// Small text to go below the name of a project
+@Composable
+fun ClientName(project: Project?) {
+    val client = project?.client ?: return
+    Text(
+        text = client,
+        style = MaterialTheme.typography.bodySmall,
+        color = LocalContentColor.current.copy(alpha = 0.75f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }

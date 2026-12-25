@@ -37,6 +37,15 @@ class TogglJsonTest {
     }
 
     @Test
+    fun clientIsShownIfAnotherProjectHasTheSameName() {
+        val json = """[{"id":1,"name":"isg","client_name":"A"},{"id":2,"name":"isg","client_name":null},
+            {"id":3,"name":"Other","client_name":"A"},{"id":4,"name":"Other","client_name":"B","active":false}]"""
+        val projects = TogglJson.parseProjects(json).associateBy { it.id }
+        assertEquals(listOf("isg · A", "isg", "Other", "Other · B"), projects.values.map { it.nameAmong(projects) })
+        assertEquals(projects[1], TogglJson.parseProject(TogglJson.projectToJson(projects[1]!!).toJsonString()))
+    }
+
+    @Test
     fun oneBadRecordDoesNotHideTheOthers() {
         val entries = TogglJson.parseEntries(
             """[{"id":1,"start":"2026-12-25T10:00:00Z"},{"id":2},{"id":3,"start":5},{"id":4,"start":"2026-12-25T11:00:00Z","wid":9}]"""

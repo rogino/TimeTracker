@@ -34,7 +34,6 @@ import com.rioogino.timetracker.components.ProjectsAndTagsPage
 import com.rioogino.timetracker.components.SwitchEntrySheet
 import com.rioogino.timetracker.components.TimeEntryListPage
 import com.rioogino.timetracker.components.UndeletedOriginalDialog
-import com.rioogino.timetracker.components.presetName
 import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
@@ -243,8 +242,8 @@ class MainActivity : ComponentActivity() {
                             if (switchingTo != null && running != null) {
                                 SwitchEntrySheet(
                                     running = running,
-                                    runningName = presetName(Preset(running), vm.model.projects),
-                                    newName = presetName(switchingTo, vm.model.projects),
+                                    runningName = vm.nameOf(Preset(running)),
+                                    newName = vm.nameOf(switchingTo),
                                     now = now,
                                     zoneId = ZoneId.systemDefault(),
                                     switchAt = { vm.switchTo(switchingTo, it) },

@@ -13,8 +13,17 @@ data class Project(
     val color: String,
 
     /// False if it's archived
-    val active: Boolean = true
+    val active: Boolean = true,
+
+    /// Name of the client it's for
+    val client: String? = null
 ) {
+    /// Toggl allows projects to have the same name if they are for different clients
+    fun nameAmong(projects: Map<Long, Project>): String {
+        val isAmbiguous = projects.values.any { it.id != id && it.active && it.name == name }
+        return if (isAmbiguous && client != null) "$name · $client" else name
+    }
+
     /// Compose color for the project
     val colorCompose: Color by lazy(LazyThreadSafetyMode.NONE) {
         val parsed = try {

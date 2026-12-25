@@ -499,8 +499,10 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     private fun text(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
-    private fun nameOf(entry: TimeEntry) = entry.description.ifBlank {
-        model.projects[entry.projectId]?.name ?: text(R.string.no_description)
+    private fun nameOf(entry: TimeEntry) = nameOf(Preset(entry))
+
+    fun nameOf(preset: Preset): String = preset.description.ifBlank {
+        model.projects[preset.projectId]?.nameAmong(model.projects) ?: text(R.string.no_description)
     }
 
     private fun timeText(time: Instant) = recentTimeText(getApplication(), time, ZoneId.systemDefault())
@@ -528,9 +530,8 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         val removed = presets.removeAt(index)
         savePresets()
         if (offerUndo) {
-            val name = nameOf(removed.toEntry(Instant.EPOCH))
             showMessage(
-                text(R.string.message_removed, name),
+                text(R.string.message_removed, nameOf(removed)),
                 MessageAction(text(R.string.undo)) {
                     message = null
                     addPreset(removed, index)
@@ -553,7 +554,10 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         if (project.id in updatingProjects) return
         updatingProjects.add(project.id)
         changeScope.launch {
-            attempt { model.projects[project.id] = apiRequest.setProjectActive(project, active) }?.let(::showError)
+            attempt {
+                val updated = apiRequest.setProjectActive(project, active)
+                model.projects[project.id] = project.copy(active = updated.active)
+            }?.let(::showError)
             updatingProjects.remove(project.id)
         }
     }

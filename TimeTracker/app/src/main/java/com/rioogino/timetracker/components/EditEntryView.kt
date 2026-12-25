@@ -378,6 +378,7 @@ private fun <T> Choices(
                             Pill(
                                 text = name(item),
                                 project = project(item),
+                                showClient = true,
                                 selected = isSelected(item),
                                 enabled = isEnabled,
                                 onClick = {
@@ -420,13 +421,15 @@ private fun <T> Choices(
             val shown = pills.take(count).map { it.measure(Constraints(maxWidth = available)) }
             shownCount = count
 
-            layout(constraints.maxWidth, (shown + listOfNotNull(button)).maxOf { it.height }) {
+            // Those with a second line may be taller
+            val height = (shown + listOfNotNull(button)).maxOf { it.height }
+            layout(constraints.maxWidth, height) {
                 var x = 0
                 for (pill in shown) {
-                    pill.placeRelative(x, 0)
+                    pill.placeRelative(x, (height - pill.height) / 2)
                     x += pill.width + gap
                 }
-                button?.placeRelative(constraints.maxWidth - button.width, 0)
+                button?.placeRelative(constraints.maxWidth - button.width, (height - button.height) / 2)
             }
         }
     }
@@ -465,7 +468,12 @@ private fun <T> ChoicesMenu(
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             for (item in all) {
                 DropdownMenuItem(
-                    text = { Text(name(item)) },
+                    text = {
+                        Column {
+                            Text(name(item))
+                            ClientName(project(item))
+                        }
+                    },
                     leadingIcon = project(item)?.let { { ColoredDot(project = it) } },
                     trailingIcon = if (isSelected(item)) {
                         { Icon(Icons.Default.Check, stringResource(R.string.selected)) }

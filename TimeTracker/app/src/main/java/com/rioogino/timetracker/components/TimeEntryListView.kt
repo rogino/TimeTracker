@@ -312,7 +312,7 @@ fun TimeEntryListPage(
                 if (running != null) {
                     CurrentEntryBar(
                         entry = running,
-                        project = model.projects[running.projectId],
+                        projects = model.projects,
                         now = now,
                         zoneId = zoneId,
                         isUpdating = isUpdatingEntry,
@@ -489,7 +489,7 @@ fun TimeEntryListView(
             items(items = group.entries.filter { !it.isOngoing }, key = { it.id ?: it.startTime.toString() }) { entry ->
                 TimeEntryListItem(
                     timeEntry = entry,
-                    project = projects[entry.projectId],
+                    projects = projects,
                     timeFormatter = timeFormatter,
                     edit = { editEntry(entry) },
                     menu = { close -> entryMenu(entry, close) }

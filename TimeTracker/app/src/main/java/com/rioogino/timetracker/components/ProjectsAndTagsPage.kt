@@ -46,7 +46,7 @@ fun ProjectsAndTagsPage(
 ) {
     // Archived projects are last, but don't move them while the page is open
     val projectIds = remember(projects.keys.toSet()) {
-        projects.values.sortedWith(compareBy({ !it.active }, { it.name.lowercase() })).map { it.id }
+        projects.values.sortedWith(compareBy({ !it.active }, { it.name.lowercase() }, { it.client })).map { it.id }
     }
 
     Scaffold(
@@ -124,7 +124,10 @@ private fun SwitchRow(
             .padding(horizontal = 16.dp)
     ) {
         if (project != null) ColoredDot(project = project)
-        Text(text = text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = text, style = MaterialTheme.typography.bodyLarge)
+            ClientName(project)
+        }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }

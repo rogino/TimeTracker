@@ -47,7 +47,7 @@ import java.time.ZoneId
 @Composable
 fun CurrentEntryBar(
     entry: TimeEntry,
-    project: Project?,
+    projects: Map<Long, Project>,
     now: State<Instant>,
     zoneId: ZoneId,
     onClick: () -> Unit,
@@ -56,6 +56,7 @@ fun CurrentEntryBar(
     isUpdating: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val project = projects[entry.projectId]
     val context = LocalContext.current
     val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
 
@@ -89,7 +90,7 @@ fun CurrentEntryBar(
                     if (project != null) {
                         ColoredDot(color = project.colorCompose, modifier = Modifier.padding(end = 4.dp))
                         Text(
-                            text = project.name,
+                            text = project.nameAmong(projects),
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -127,7 +128,7 @@ fun CurrentEntryBar_Preview() {
         val entry = mockModel.currentEntry!!
         CurrentEntryBar(
             entry = entry,
-            project = mockModel.projects[entry.projectId],
+            projects = mockModel.projects,
             now = remember { mutableStateOf(Instant.now()) },
             zoneId = ZoneId.systemDefault(),
             onClick = {}, stop = {}

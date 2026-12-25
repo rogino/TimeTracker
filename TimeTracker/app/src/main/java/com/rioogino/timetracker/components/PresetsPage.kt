@@ -220,7 +220,7 @@ private fun PresetDescription(preset: Preset, projects: Map<Long, Project>, modi
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val details = listOfNotNull(project?.name) + preset.tagNames
+            val details = listOfNotNull(project?.nameAmong(projects)) + preset.tagNames
             if (details.isNotEmpty()) {
                 Text(
                     text = details.joinToString(),

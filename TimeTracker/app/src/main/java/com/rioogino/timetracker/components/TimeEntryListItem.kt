@@ -43,12 +43,13 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun TimeEntryListItem(
     timeEntry: TimeEntry,
-    project: Project?,
+    projects: Map<Long, Project>,
     timeFormatter: DateTimeFormatter,
     edit: () -> Unit,
     menu: @Composable (close: () -> Unit) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val project = projects[timeEntry.projectId]
     val isUnnamed = timeEntry.description.isBlank()
     val name = if (isUnnamed) stringResource(R.string.no_description) else timeEntry.description
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -82,15 +83,19 @@ fun TimeEntryListItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // Space that one weighted text doesn't need isn't given to the other,
+                    // so give the project more than half if the tags are short
+                    val projectName = project?.nameAmong(projects).orEmpty()
+                    val tags = timeEntry.tagNames.orEmpty().joinToString()
                     if (project != null) {
                         ColoredDot(color = project.colorCompose, size = 10.dp)
                         Text(
-                            text = project.name,
+                            text = projectName,
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(projectName.length + 4f, fill = false)
                         )
                     }
                     Text(
@@ -100,16 +105,15 @@ fun TimeEntryListItem(
                         color = secondaryColor,
                         maxLines = 1
                     )
-                    val tags = timeEntry.tagNames.orEmpty()
                     if (tags.isNotEmpty()) {
                         Text(
-                            text = tags.joinToString(),
+                            text = tags,
                             style = MaterialTheme.typography.bodySmall,
                             color = secondaryColor,
                             fontStyle = FontStyle.Italic,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(minOf(tags.length, projectName.length) + 4f, fill = false)
                         )
                     }
                 }
@@ -143,7 +147,7 @@ fun TimeEntryListItem_Preview() {
                 for (entry in finished + unnamed) {
                     TimeEntryListItem(
                         timeEntry = entry,
-                        project = mockModel.projects[entry.projectId],
+                        projects = mockModel.projects,
                         timeFormatter = systemTimeFormatter(LocalContext.current, ZoneId.systemDefault()),
                         edit = {},
                         menu = {}

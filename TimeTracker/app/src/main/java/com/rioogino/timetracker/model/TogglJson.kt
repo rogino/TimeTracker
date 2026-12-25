@@ -71,7 +71,13 @@ object TogglJson {
     )
 
     fun projectToJson(project: Project) = JsonObject(
-        mapOf("id" to project.id, "name" to project.name, "color" to project.color, "active" to project.active)
+        mapOf(
+            "id" to project.id,
+            "name" to project.name,
+            "color" to project.color,
+            "active" to project.active,
+            "client_name" to project.client
+        )
     )
 
     fun presetsToJson(presets: List<Preset>): String = JsonArray(
@@ -170,7 +176,8 @@ object TogglJson {
             id = json.number("id") ?: return null,
             name = json.string("name") ?: return null,
             color = json.string("color") ?: DEFAULT_PROJECT_COLOR,
-            active = json.boolean("active") ?: true
+            active = json.boolean("active") ?: true,
+            client = json.string("client_name")?.ifBlank { null }
         )
     }
 

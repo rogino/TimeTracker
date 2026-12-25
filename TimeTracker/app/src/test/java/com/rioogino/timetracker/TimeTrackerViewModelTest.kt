@@ -399,7 +399,7 @@ class TimeTrackerViewModelTest {
 
     @Test
     fun archivesAndRestoresAProject() {
-        val project = Project(50, "Thesis", "#ff0000")
+        val project = Project(50, "Thesis", "#ff0000", client = "University")
         toggl.projects[50] = project
         vm.refresh(includeProjects = true)
         waitUntilIdle()
