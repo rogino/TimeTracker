@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
@@ -50,6 +51,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -186,6 +189,7 @@ fun LoginView(
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentType = ContentType.EmailAddress + ContentType.Username }
                     .onFocusChanged { emailFocused = it.hasFocus }
             )
 
@@ -229,6 +233,7 @@ fun LoginView(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentType = ContentType.Password }
                     .onFocusChanged { passwordFocused = it.hasFocus }
             )
 
