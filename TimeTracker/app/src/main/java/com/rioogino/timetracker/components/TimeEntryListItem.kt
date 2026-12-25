@@ -30,7 +30,6 @@ import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -58,9 +57,8 @@ fun TimeEntryListItem(
         timeText = stringResource(R.string.time_entry_started_time, timeText)
     }
 
-    val currentEndTime = timeEntry.endTime ?: now.value
     val durationText = durationFormatter(
-        duration = Duration.between(timeEntry.startTime, currentEndTime),
+        duration = timeEntry.duration ?: timeEntry.duration(now.value),
         numComponents = if (timeEntry.isOngoing) 10 else 2
     )
 

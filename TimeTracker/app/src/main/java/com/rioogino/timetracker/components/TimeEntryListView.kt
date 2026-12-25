@@ -12,7 +12,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +65,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -85,70 +84,32 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-class TimeEntryPeriod(
-    val name: String,
-    val entries: ArrayList<TimeEntry> = ArrayList<TimeEntry>()
-) {
-    val totalDuration: Duration
-        get() {
-            return entries.fold(Duration.ZERO) { total, entry: TimeEntry ->
-                total + (entry.duration ?: Duration.ZERO)
-            }
-        }
+/// The entries started on a day
+class TimeEntryPeriod(val date: LocalDate, val name: String, val entries: List<TimeEntry>) {
+    val isOngoing: Boolean get() = entries.any { it.isOngoing }
 
-    fun totalDuration(now: Instant): Duration {
-        return entries.fold(Duration.ZERO) { total, entry: TimeEntry ->
-            total + (entry.duration(now) ?: Duration.ZERO)
-        }
-    }
-
+    fun totalDuration(now: Instant): Duration =
+        entries.fold(Duration.ZERO) { total, entry -> total + entry.duration(now) }
 }
 
 fun groupEntries(
     entries: List<TimeEntry>,
     zoneId: ZoneId,
-    now: Instant,
-    context: Context? = null
+    today: LocalDate,
+    context: Context
 ): List<TimeEntryPeriod> {
-    val groups = ArrayList<TimeEntryPeriod>()
-    val nowDate: LocalDate = ZonedDateTime.ofInstant(now, zoneId).toLocalDate()
-
-    var previousDate: LocalDate? = null
-    var currentPeriod: TimeEntryPeriod? = null
-
-    entries.forEach { entry ->
-        val date = entry.startTime.atZone(zoneId).toLocalDate()
-
-        if (previousDate == null || !date.isEqual(previousDate)) {
-            currentPeriod?.let {
-                if (it.entries.isNotEmpty()) {
-                    groups.add(it)
-                }
-            }
-
-            var name: String = date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
-            if (date.isEqual(nowDate)) {
-                name = context?.getString(R.string.today) ?: "TODAY"
-            } else if (date.isEqual(nowDate.minusDays(1))) {
-                name = context?.getString(R.string.yesterday) ?: "YESTERDAY"
-            }
-            currentPeriod = TimeEntryPeriod(name)
+    val formatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+    return entries.groupBy { it.startTime.atZone(zoneId).toLocalDate() }.map { (date, entriesOnDate) ->
+        val name = when (date) {
+            today -> context.getString(R.string.today)
+            today.minusDays(1) -> context.getString(R.string.yesterday)
+            else -> date.format(formatter)
         }
-
-        currentPeriod?.entries?.add(entry)
-        previousDate = date
+        TimeEntryPeriod(date, name, entriesOnDate)
     }
-    currentPeriod?.let {
-        if (it.entries.isNotEmpty()) {
-            groups.add(it)
-        }
-    }
-
-    return groups
 }
 
 @Composable
@@ -203,7 +164,7 @@ private fun formatQuotaResetTime(resetTimestamp: Instant?, now: Instant, context
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
 @Composable
 fun TimeEntryListPage(
     model: GodModel,
@@ -308,12 +269,11 @@ fun TimeEntryListPage(
                     10.dp
                 )
                 var dropdownOpen by remember { mutableStateOf(false) }
-                Column(modifier = Modifier.pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { model.currentEntry?.let(editEntry) },
-                        onLongPress = { dropdownOpen = true }
+                Column(
+                    modifier = Modifier.combinedClickable(
+                        onClick = { model.currentEntry?.let(editEntry) },
+                        onLongClick = { dropdownOpen = true }
                     )
-                }
                 ) {
                     Divider(color = MaterialTheme.colorScheme.outline, thickness = 1.dp)
                     val entry = model.currentEntry ?: TimeEntry() 
@@ -357,7 +317,8 @@ fun TimeEntryListPage(
                     lastEntryStopTime = { model.lastEntryStopTime() },
                     zoneId = zoneId,
                     now = now,
-                    contentPaddingForList = scaffoldPaddingValues, 
+                    // Leave space to scroll the last entry above the add button
+                    contentPaddingForList = PaddingValues(bottom = if (model.currentEntry == null) 88.dp else 0.dp),
                     isLoadingOlder = isLoadingOlder,
                     canLoadOlder = canLoadOlder,
                     loadingOlderFailed = loadingOlderFailed,
@@ -423,6 +384,12 @@ fun TimeEntryListView(
     val context = LocalContext.current
     val firstItemId = entries.firstOrNull()?.id
 
+    // `now` changes every second, but the groups only change with the entries or the date
+    val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
+    val groups by remember(entries, zoneId, context) {
+        derivedStateOf { groupEntries(entries, zoneId, today, context) }
+    }
+
     val listState: LazyListState = rememberLazyListState()
     // Once scrolled, start loading a little before the end. Don't when the app is opened, as requests are limited
     val isNearEnd by remember {
@@ -439,10 +406,10 @@ fun TimeEntryListView(
     LazyColumn(
         state = listState, 
         modifier = modifier,
-        contentPadding = PaddingValues(bottom = contentPaddingForList.calculateBottomPadding()) 
+        contentPadding = contentPaddingForList
     ) {
-        groupEntries(entries, zoneId, now.value, context).forEachIndexed { i, group -> 
-            stickyHeader { 
+        groups.forEach { group ->
+            stickyHeader(key = group.date.toString()) {
                 Surface(tonalElevation = 1.dp, color = MaterialTheme.colorScheme.surfaceVariant) { 
                     Row(
                         modifier = Modifier
@@ -465,21 +432,22 @@ fun TimeEntryListView(
                 }
             }
 
-            items(items = group.entries, key = { it.id ?: java.util.UUID.randomUUID().toString() }) { entry -> 
+            items(items = group.entries, key = { it.id ?: it.startTime.toString() }) { entry -> 
                 Divider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp) 
-                Box(modifier = Modifier.padding(horizontal = 16.dp)) { 
-                    var dropdownOpen by remember(entry.id) { mutableStateOf(false) }
+                var dropdownOpen by remember { mutableStateOf(false) }
+                Box(
+                    modifier = Modifier
+                        .combinedClickable(
+                            onClick = { editEntry(entry) },
+                            onLongClick = { dropdownOpen = true }
+                        )
+                        .padding(horizontal = 16.dp)
+                ) {
                     TimeEntryListItem(
                         timeEntry = entry,
                         projects = projects,
                         zoneId = zoneId,
-                        now = now,
-                        modifier = Modifier.pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { editEntry(entry) },
-                                onLongPress = { dropdownOpen = true }
-                            )
-                        }
+                        now = now
                     )
                     TimeEntryListItemDropdownMenu(
                         entry = entry,
@@ -573,15 +541,12 @@ fun GroupDurationText(
     now: State<Instant> = remember { mutableStateOf(Instant.now()) }, 
     modifier: Modifier = Modifier
 ) {
-    val (totalDuration, numComponents) = if (group.entries.isNotEmpty() && group.entries.first().isOngoing) {
-        Pair(group.totalDuration(now.value), 10)
-    } else {
-        Pair(group.totalDuration, 2)
-    }
+    // Finished entries don't depend on the current time, so don't update their groups every second
+    val duration = group.totalDuration(if (group.isOngoing) now.value else Instant.EPOCH)
     Text(
         text = stringResource(
             id = R.string.total_group_duration,
-            durationFormatter(totalDuration, numComponents = numComponents)
+            durationFormatter(duration, numComponents = if (group.isOngoing) 10 else 2)
         ),
         style = MaterialTheme.typography.bodyMedium,
         modifier = modifier
