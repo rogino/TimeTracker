@@ -73,4 +73,5 @@
     <string name="resets_unknown">Resets: Unknown</string>
     <string name="error_original_not_deleted">The original entry could not be deleted. Delete it to avoid counting it twice.</string>
     <string name="load_older_entries">Load older entries</string>
+    <string name="keep_running">Keep running</string>
 </resources>

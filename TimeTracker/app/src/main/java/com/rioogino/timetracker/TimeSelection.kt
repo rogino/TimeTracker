@@ -1,0 +1,38 @@
+package com.rioogino.timetracker
+
+import android.content.Context
+import android.text.format.DateFormat
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/// Formats times using the 12 or 24-hour clock, as chosen in the system settings
+fun systemTimeFormatter(context: Context, zoneId: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern((DateFormat.getTimeFormat(context) as SimpleDateFormat).toPattern()).withZone(zoneId)
+
+fun systemDateFormatter(context: Context, zoneId: ZoneId): DateTimeFormatter =
+    DateTimeFormatter.ofPattern((DateFormat.getDateFormat(context) as SimpleDateFormat).toPattern()).withZone(zoneId)
+
+/// The date picker represents a date as midnight in UTC, whatever the time zone is
+fun LocalDate.toPickerMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+fun dateFromPickerMillis(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+
+/// The start time when picking only a time of day. Shortly after midnight, 23:50 means yesterday
+fun resolveStartTime(date: LocalDate, time: LocalTime, now: Instant, zoneId: ZoneId): Instant {
+    val start = date.atTime(time).atZone(zoneId).toInstant()
+    return if (start > now) date.minusDays(1).atTime(time).atZone(zoneId).toInstant() else start
+}
+
+/// The end time when picking only a time of day. Uses the day before or after `date` if only that is
+/// after the start and not in the future, for entries that continue past midnight
+fun resolveEndTime(date: LocalDate, time: LocalTime, start: Instant?, now: Instant, zoneId: ZoneId): Instant {
+    fun onDay(offset: Long) = date.plusDays(offset).atTime(time).atZone(zoneId).toInstant()
+
+    return listOf(0L, -1L, 1L).map(::onDay).firstOrNull { (start == null || it > start) && it <= now }
+        ?: onDay(0)
+}

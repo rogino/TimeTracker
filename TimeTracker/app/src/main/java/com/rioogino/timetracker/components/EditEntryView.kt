@@ -61,6 +61,8 @@ import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntryObservable
 import com.rioogino.timetracker.model.mockModel
+import com.rioogino.timetracker.resolveEndTime
+import com.rioogino.timetracker.resolveStartTime
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
 import java.time.Instant
@@ -133,7 +135,8 @@ fun EditEntryPage(
             zoneId = zoneId,
             allowEditing = !isSaving,
             isSaving = isSaving,
-            isCurrentOrNewestTimeEntry = entry.isOngoing || model.timeEntries.firstOrNull()?.id == entry.id,
+            isCurrentOrNewestTimeEntry = entry.isOngoing || model.mostRecentEntry?.id == entry.id,
+            wasRunning = model.currentlyEditedEntrySaveState?.isOngoing != false,
             stopEntry = stopEntry,
             continueEntry = continueEntry,
             deleteEntry = deleteEntry,
@@ -156,6 +159,8 @@ fun EditEntryView(
     allowEditing: Boolean = true,
     isSaving: Boolean = false,
     isCurrentOrNewestTimeEntry: Boolean = false,
+    /// If it's a new entry, or one which hadn't ended before it was edited
+    wasRunning: Boolean = true,
     stopEntry: () -> Unit = {},
     continueEntry: () -> Unit = {},
     deleteEntry: () -> Unit = {},
@@ -234,8 +239,8 @@ fun EditEntryView(
             zoneId = zoneId,
             lastStopTime = lastEntryStopTime,
             unsetText = null,
-            now = if (lastEntryStopTime != null) now.value else null,
             setDate = { entry.startTime = it },
+            resolveTime = { date, time -> resolveStartTime(date, time, Instant.now(), zoneId) },
             allowEditing = allowEditing,
         )
 
@@ -244,9 +249,13 @@ fun EditEntryView(
             date = entry.endTime,
             zoneId = zoneId,
             lastStopTime = null,
-            unsetText = if (isCurrentOrNewestTimeEntry) stringResource(R.string.continue_time_entry) else null,
-            now = if (lastEntryStopTime != null) now.value else null,
+            unsetText = when {
+                wasRunning -> stringResource(R.string.keep_running)
+                isCurrentOrNewestTimeEntry -> stringResource(R.string.continue_time_entry)
+                else -> null
+            },
             setDate = { entry.endTime = it },
+            resolveTime = { date, time -> resolveEndTime(date, time, entry.startTime, Instant.now(), zoneId) },
             allowEditing = allowEditing,
         )
 

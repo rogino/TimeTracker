@@ -27,7 +27,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-// import androidx.compose.material3.TimePickerDialog // Using AlertDialog for TimePicker now
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -43,16 +42,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
+import com.rioogino.timetracker.dateFromPickerMillis
+import com.rioogino.timetracker.model.toWholeSeconds
+import com.rioogino.timetracker.systemDateFormatter
+import com.rioogino.timetracker.systemTimeFormatter
+import com.rioogino.timetracker.toPickerMillis
 import com.rioogino.timetracker.ui.theme.AppTheme
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
+/// `resolveTime` returns the moment to use when a time of day was picked while the given date was shown
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SelectTimeView(
@@ -61,8 +63,8 @@ fun SelectTimeView(
     zoneId: ZoneId,
     lastStopTime: Instant?,
     unsetText: String?,
-    now: Instant?,
     setDate: (Instant?) -> Unit,
+    resolveTime: (LocalDate, LocalTime) -> Instant = { day, time -> day.atTime(time).atZone(zoneId).toInstant() },
     allowEditing: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -71,22 +73,9 @@ fun SelectTimeView(
 
     val interactionSource = remember { MutableInteractionSource() }
 
-    val stableNowFallback = remember { Instant.now() }
-    val currentInstantForDisplay = date ?: now ?: stableNowFallback
-
-    val localDateTime = remember(currentInstantForDisplay, zoneId) {
-        ZonedDateTime.ofInstant(currentInstantForDisplay, zoneId)
-    }
-    val localDate = remember(localDateTime) { localDateTime.toLocalDate() }
-    val localTime = remember(localDateTime) { localDateTime.toLocalTime() }
-
     val context = LocalContext.current
-    val systemDateFormat = remember { DateFormat.getDateFormat(context) }
-    val datePattern = remember(systemDateFormat) { (systemDateFormat as SimpleDateFormat).toLocalizedPattern() }
-    val timePattern = remember(date) { if (date != null) "hh:mm a" else "hh:mm:ss a" }
-
-    val dateFormatter = remember(datePattern, zoneId) { DateTimeFormatter.ofPattern(datePattern).withZone(zoneId) }
-    val timeFormatter = remember(timePattern, zoneId) { DateTimeFormatter.ofPattern(timePattern).withZone(zoneId) }
+    val dateFormatter = remember(context, zoneId) { systemDateFormatter(context, zoneId) }
+    val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
 
     var isExpanded by remember { mutableStateOf(false) }
     fun toggleExpand() {
@@ -94,18 +83,17 @@ fun SelectTimeView(
     }
 
     Column(modifier = modifier) {
-        if (showDatePickerDialog) {
+        if (showDatePickerDialog && date != null) {
+            val initial = remember { date.atZone(zoneId) }
             val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = localDateTime.toInstant().toEpochMilli(),
+                initialSelectedDateMillis = initial.toLocalDate().toPickerMillis(),
             )
             DatePickerDialog(
                 onDismissRequest = { showDatePickerDialog = false },
                 confirmButton = {
                     TextButton(onClick = {
                         datePickerState.selectedDateMillis?.let { millis ->
-                            val newLocalDate = Instant.ofEpochMilli(millis).atZone(zoneId).toLocalDate()
-                            val newLocalDateTime = LocalDateTime.of(newLocalDate, localTime)
-                            setDate(newLocalDateTime.atZone(zoneId).toInstant())
+                            setDate(dateFromPickerMillis(millis).atTime(initial.toLocalTime()).atZone(zoneId).toInstant())
                         }
                         showDatePickerDialog = false
                     }) { Text(stringResource(R.string.ok)) }
@@ -122,9 +110,10 @@ fun SelectTimeView(
         }
 
         if (showTimePickerDialog) {
+            val initial = remember { (date ?: Instant.now()).atZone(zoneId) }
             val timePickerState = rememberTimePickerState(
-                initialHour = localTime.hour,
-                initialMinute = localTime.minute,
+                initialHour = initial.hour,
+                initialMinute = initial.minute,
                 is24Hour = DateFormat.is24HourFormat(context)
             )
             AlertDialog(
@@ -137,9 +126,11 @@ fun SelectTimeView(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val newLocalTime = LocalTime.of(timePickerState.hour, timePickerState.minute)
-                        val newLocalDateTime = LocalDateTime.of(localDate, newLocalTime)
-                        setDate(newLocalDateTime.atZone(zoneId).toInstant())
+                        val time = LocalTime.of(timePickerState.hour, timePickerState.minute)
+                        // Keep the seconds if the time wasn't changed
+                        if (date == null || time != initial.toLocalTime().truncatedTo(ChronoUnit.MINUTES)) {
+                            setDate(resolveTime(initial.toLocalDate(), time))
+                        }
                         showTimePickerDialog = false
                     }) { Text(stringResource(R.string.ok)) }
                 },
@@ -180,27 +171,30 @@ fun SelectTimeView(
                     modifier = Modifier.weight(1f)
                 )
 
-                val displayDateText = when {
-                    date == null -> stringResource(R.string.not_set)
-                    localDate.isEqual(LocalDate.now(zoneId)) -> stringResource(R.string.today)
-                    localDate.isEqual(LocalDate.now(zoneId).minusDays(1)) -> stringResource(R.string.yesterday)
-                    else -> dateFormatter.format(localDateTime)
+                if (date != null) {
+                    val localDate = date.atZone(zoneId).toLocalDate()
+                    val today = LocalDate.now(zoneId)
+                    TextButton(
+                        onClick = { showDatePickerDialog = true },
+                        enabled = allowEditing,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text(
+                            when (localDate) {
+                                today -> stringResource(R.string.today)
+                                today.minusDays(1) -> stringResource(R.string.yesterday)
+                                else -> dateFormatter.format(date)
+                            }
+                        )
+                    }
                 }
 
                 TextButton(
-                    onClick = { if (allowEditing) showDatePickerDialog = true },
-                    enabled = allowEditing && date != null,
+                    onClick = { showTimePickerDialog = true },
+                    enabled = allowEditing,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Text(displayDateText)
-                }
-
-                TextButton(
-                    onClick = { if (allowEditing) showTimePickerDialog = true },
-                    enabled = allowEditing && date != null,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text(timeFormatter.format(localDateTime))
+                    Text(if (date != null) timeFormatter.format(date) else stringResource(R.string.not_set))
                 }
             }
         }
@@ -212,8 +206,6 @@ fun SelectTimeView(
                 setDate = setDate,
                 lastStopTime = lastStopTime,
                 unsetText = unsetText,
-                nowForDelta = now ?: stableNowFallback,
-                zoneId = zoneId,
                 allowEditing = allowEditing
             )
         }
@@ -226,8 +218,6 @@ fun SelectTimeViewDeltaButtons(
     setDate: (Instant?) -> Unit,
     lastStopTime: Instant?,
     unsetText: String?,
-    nowForDelta: Instant,
-    zoneId: ZoneId,
     allowEditing: Boolean
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -239,9 +229,10 @@ fun SelectTimeViewDeltaButtons(
             increments.forEach { min ->
                 OutlinedButton(
                     onClick = {
-                        currentDate?.let { setDate(it.plusSeconds(min * 60)) }
+                        setDate((currentDate ?: Instant.now().toWholeSeconds()).plusSeconds(min * 60))
                     },
-                    enabled = allowEditing && currentDate != null,
+                    // If not set, these are relative to now
+                    enabled = allowEditing && (currentDate != null || min < 0),
                     modifier = Modifier.padding(horizontal = 2.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
@@ -255,7 +246,7 @@ fun SelectTimeViewDeltaButtons(
             modifier = Modifier.fillMaxWidth()
         ) {
             OutlinedButton(
-                onClick = { setDate(nowForDelta) },
+                onClick = { setDate(Instant.now().toWholeSeconds()) },
                 enabled = allowEditing,
                 modifier = Modifier.padding(horizontal = 4.dp)
             ) {
@@ -296,7 +287,6 @@ fun SelectTimeView_Preview_Light_Set_Expanded() {
                 zoneId = ZoneId.systemDefault(),
                 lastStopTime = previewNow.minusSeconds(7200),
                 unsetText = "Ongoing",
-                now = previewNow,
                 setDate = {},
                 allowEditing = true
             )
@@ -317,7 +307,6 @@ fun SelectTimeView_Preview_Dark_Set() {
                 zoneId = ZoneId.systemDefault(),
                 lastStopTime = previewNow.minusSeconds(3600),
                 unsetText = "Current",
-                now = previewNow,
                 setDate = {},
                 allowEditing = true
             )
@@ -338,7 +327,6 @@ fun SelectTimeView_Preview_Light_Not_Set() {
                 zoneId = ZoneId.systemDefault(),
                 lastStopTime = previewNow.minusSeconds(3600),
                 unsetText = "Track",
-                now = previewNow, 
                 setDate = {},
                 allowEditing = true
             )
@@ -359,7 +347,6 @@ fun SelectTimeView_Preview_Dark_Not_Set() {
                 zoneId = ZoneId.systemDefault(),
                 lastStopTime = previewNow.minusSeconds(3600),
                 unsetText = "Track",
-                now = previewNow, 
                 setDate = {},
                 allowEditing = true
             )

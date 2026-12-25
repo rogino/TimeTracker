@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -29,13 +30,12 @@ import com.rioogino.timetracker.durationFormatter
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
+import com.rioogino.timetracker.systemTimeFormatter
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @Composable
 fun TimeEntryListItem(
@@ -48,7 +48,8 @@ fun TimeEntryListItem(
     val project = projects[timeEntry.projectId]
     val zonedStart = ZonedDateTime.ofInstant(timeEntry.startTime, zoneId)
 
-    val timeFormatter = remember(zoneId) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zoneId) }
+    val context = LocalContext.current
+    val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
 
     var timeText = zonedStart.format(timeFormatter)
     timeEntry.endTime?.let { endTime ->

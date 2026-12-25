@@ -75,6 +75,7 @@ import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
 import com.rioogino.timetracker.model.toWholeSeconds
+import com.rioogino.timetracker.systemTimeFormatter
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
 import java.time.Duration
@@ -155,8 +156,7 @@ private fun formatQuotaResetTime(resetTimestamp: Instant?, now: Instant, context
             context.getString(R.string.quota_resets_in_hours_minutes, hours, remainingMinutes)
         }
         else -> {
-            val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zoneId)
-            context.getString(R.string.quota_resets_at_time, formatter.format(resetTimestamp))
+            context.getString(R.string.quota_resets_at_time, systemTimeFormatter(context, zoneId).format(resetTimestamp))
         }
     }
 }

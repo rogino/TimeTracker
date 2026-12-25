@@ -213,12 +213,16 @@ class TimeTrackerViewModel(application: Application) : AndroidViewModel(applicat
 
     /// Save the entry being edited, ending it now
     fun stopEditedEntry() = edit { entry, original ->
-        if (original == null) {
-            create(entry.copy(endTime = Instant.now().toWholeSeconds()))
-        } else {
-            val saved = apiRequest.updateTimeEntry(entry, original)
-            model.addOrUpdate(saved)
-            model.addOrUpdate(apiRequest.stopTimeEntry(saved))
+        val stopped = entry.copy(endTime = Instant.now().toWholeSeconds())
+        when {
+            original == null -> create(stopped)
+            // It was already stopped, and the end time was then cleared on the edit page
+            !original.isOngoing -> model.addOrUpdate(apiRequest.updateTimeEntry(stopped, original))
+            else -> {
+                val saved = apiRequest.updateTimeEntry(entry, original)
+                model.addOrUpdate(saved)
+                model.addOrUpdate(apiRequest.stopTimeEntry(saved))
+            }
         }
     }
 

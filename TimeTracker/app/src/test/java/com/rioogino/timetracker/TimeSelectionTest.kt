@@ -1,0 +1,50 @@
+package com.rioogino.timetracker
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+class TimeSelectionTest {
+    private val zone = ZoneId.of("Pacific/Auckland")
+    private val today = LocalDate.of(2026, 12, 26)
+    private val yesterday = today.minusDays(1)
+
+    private fun at(date: LocalDate, time: String): Instant =
+        LocalDateTime.of(date, LocalTime.parse(time)).atZone(zone).toInstant()
+
+    private fun endAt(time: String, date: LocalDate, start: Instant, now: Instant) =
+        resolveEndTime(date, LocalTime.parse(time), start, now, zone)
+
+    @Test
+    fun pickerKeepsTheDateInAnyTimeZone() {
+        assertEquals(today, dateFromPickerMillis(today.toPickerMillis()))
+        assertEquals(Instant.parse("2026-12-26T00:00:00Z").toEpochMilli(), today.toPickerMillis())
+    }
+
+    @Test
+    fun startAfterNowIsYesterday() {
+        val now = at(today, "00:10")
+        assertEquals(at(yesterday, "23:50"), resolveStartTime(today, LocalTime.of(23, 50), now, zone))
+        assertEquals(at(today, "00:05"), resolveStartTime(today, LocalTime.of(0, 5), now, zone))
+    }
+
+    @Test
+    fun endPastMidnightIsTheNextDay() {
+        val start = at(yesterday, "22:00")
+        val now = at(today, "10:00")
+        assertEquals(at(today, "01:00"), endAt("01:00", yesterday, start, now))
+        assertEquals(at(yesterday, "23:30"), endAt("23:30", today, start, now))
+        assertEquals(at(today, "09:30"), endAt("09:30", today, start, now))
+    }
+
+    @Test
+    fun impossibleEndIsNotMovedToAnotherDay() {
+        val now = at(today, "10:00")
+        assertEquals(at(today, "08:00"), endAt("08:00", today, at(today, "09:00"), now))
+        assertEquals(at(today, "11:00"), endAt("11:00", today, at(today, "09:00"), now))
+    }
+}
