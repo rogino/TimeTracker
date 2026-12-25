@@ -64,6 +64,7 @@ import com.rioogino.timetracker.ApiRequest
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.model.Me
 import com.rioogino.timetracker.ui.theme.AppTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -261,6 +262,8 @@ fun LoginView(
                                         R.string.error_json_not_parsed
                                     )
                                 }
+                            } catch (exception: CancellationException) {
+                                throw exception
                             } catch (exception: Throwable) {
                                 vm.errorMessage =
                                     exception.message ?: exception.toString()

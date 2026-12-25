@@ -70,4 +70,6 @@
     <string name="quota_resets_now">リセット: 今すぐ</string>
     <string name="quota_unknown">クォータ: 不明</string>
     <string name="resets_unknown">リセット: 不明</string>
+    <string name="error_original_not_deleted">元の入力を削除できませんでした。重複を避けるため削除してください。</string>
+    <string name="load_older_entries">過去の入力を読み込む</string>
 </resources>

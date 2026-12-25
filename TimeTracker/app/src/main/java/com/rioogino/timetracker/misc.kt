@@ -6,28 +6,16 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 
@@ -122,25 +110,6 @@ fun Instant.plusDays(days: Float): Instant {
 }
 
 
-fun makeConcurrentRequests(
-    coroutineScope: CoroutineScope,
-    onEnd: ((Throwable?) -> Unit)?,
-    vararg apiCalls: (suspend () -> Unit)
-) {
-    coroutineScope.launch {
-        try {
-            supervisorScope {
-                withContext(Dispatchers.IO) {
-                    apiCalls.map { async { it() } }.awaitAll()
-                }
-            }
-            onEnd?.invoke(null)
-        } catch (err: Throwable) {
-            onEnd?.invoke(err)
-        }
-    }
-}
-
 fun showErrorToast(context: Context, error: Throwable) {
     Log.d(TAG, error.stackTraceToString())
     Toast.makeText(
@@ -148,22 +117,6 @@ fun showErrorToast(context: Context, error: Throwable) {
         error.message ?: error.toString(),
         Toast.LENGTH_LONG
     ).show()
-}
-
-fun makeRequestsShowingToastOnError(
-    coroutineScope: CoroutineScope,
-    context: Context,
-    onEnd: ((Boolean) -> Unit)?,
-    vararg apiCalls: (suspend () -> Unit)
-) {
-    makeConcurrentRequests(
-        coroutineScope = coroutineScope,
-        onEnd = {
-            onEnd?.invoke(it == null)
-            it?.let { showErrorToast(context = context, error = it) }
-        },
-        apiCalls = apiCalls
-    )
 }
 
 @Composable
@@ -183,27 +136,3 @@ fun TextFieldClearButton(textFieldValue: TextFieldValue, clear: () -> Unit, isFo
     TextFieldClearButton(textFieldValue.text, clear, isFocused)
 }
 
-
-// https://manavtamboli.medium.com/infinite-list-paged-list-in-jetpack-compose-b10fc7e74768
-@Composable
-fun LazyListState.OnBottomReached(
-    loadMore : () -> Unit
-){
-    val shouldLoadMore = remember {
-        derivedStateOf {
-            val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()
-                ?: return@derivedStateOf true
-
-            lastVisibleItem.index == layoutInfo.totalItemsCount - 1
-        }
-    }
-
-    // Convert the state into a cold flow and collect
-    LaunchedEffect(shouldLoadMore){
-        snapshotFlow { shouldLoadMore.value }
-            .collect {
-                // if should load more, then invoke loadMore
-                if (it) loadMore()
-            }
-    }
-}

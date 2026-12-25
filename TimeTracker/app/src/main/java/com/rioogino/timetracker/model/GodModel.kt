@@ -1,46 +1,39 @@
 package com.rioogino.timetracker.model
 
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
-import androidx.lifecycle.ViewModel
-import com.rioogino.timetracker.ApiRequest
 import com.rioogino.timetracker.QuotaUpdateListener
-import com.rioogino.timetracker.makeConcurrentRequests
 import com.rioogino.timetracker.minusDays
-import com.rioogino.timetracker.plusDays
-import kotlinx.coroutines.CoroutineScope
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-fun getTagsFromEntries(entries: Collection<TimeEntry>): List<String> {
-    var tags = mutableSetOf<String>()
-    entries.forEach { it.tagNames?.let { tags.addAll(it) } }
-
-    return tags.toList().sorted()
-}
-
 data class Quota(val remaining: Int, val resetTimestamp: Instant?)
 
+/// Everything the app knows about the user's entries. Except for the quota, only change it on the main thread
 class GodModel(
-    projects: Map<Long, Project>,
-    timeEntries: List<TimeEntry>,
-    tags: List<String>? = null
-) : ViewModel(), QuotaUpdateListener { // Implement QuotaUpdateListener
-    var projects = mutableStateMapOf<Long, Project>()
-    var tags = mutableStateListOf<String>()
+    projects: Collection<Project> = emptyList(),
+    timeEntries: Collection<TimeEntry> = emptyList(),
+    tags: Collection<String> = emptyList()
+) : QuotaUpdateListener {
+    val projects = mutableStateMapOf<Long, Project>()
+    val tags = mutableStateListOf<String>()
 
-    var timeEntries = mutableStateListOf<TimeEntry>()
+    /// Most recently started first
+    val timeEntries = mutableStateListOf<TimeEntry>()
 
-    private var entriesMap: MutableMap<Long?, TimeEntry>
+    /// Entries deleted by the app, which responses to earlier requests may still contain
+    private val deletedIds = mutableSetOf<Long>()
 
+    /// When entries were last fetched
     var lastUpdated by mutableStateOf<Instant?>(null)
+
+    /// When projects and tags were last fetched
+    var projectsLastUpdated: Instant? = null
 
     private var personalQuota by mutableStateOf<Quota?>(null)
     private var workspaceQuota by mutableStateOf<Quota?>(null)
@@ -48,16 +41,16 @@ class GodModel(
     /// The quota which will run out first
     val tightestQuota: Quota? get() = listOfNotNull(personalQuota, workspaceQuota).minByOrNull { it.remaining }
 
-    init {
-        this.projects.putAll(projects)
-        this.timeEntries.addAll(timeEntries)
-        this.entriesMap = this.timeEntries.associateBy { it.id }.toMutableMap()
+    /// The entry being edited as it was before editing. Null if it's a new entry
+    var currentlyEditedEntrySaveState: TimeEntry? by mutableStateOf(null)
+        private set
+    var currentlyEditedEntry by mutableStateOf(TimeEntryObservable())
+        private set
 
-        if (tags == null) {
-            this.tags = getTagsFromEntries(timeEntries).toMutableStateList()
-        } else {
-            this.tags.addAll(tags)
-        }
+    init {
+        setProjects(projects)
+        setTags(tags)
+        setEntries(timeEntries)
     }
 
     override fun onQuotaUpdated(isPersonal: Boolean, remaining: Int, resetTimestamp: Instant?) {
@@ -65,124 +58,82 @@ class GodModel(
         if (isPersonal) personalQuota = quota else workspaceQuota = quota
     }
 
-    val currentEntry: TimeEntry?
-        get() {
-            val first = timeEntries.firstOrNull()
-            if (first?.isOngoing == true) {
-                return first
-            }
-            return null
-        }
+    val currentEntry: TimeEntry? get() = timeEntries.firstOrNull { it.isOngoing }
 
     val mostRecentEntry: TimeEntry? get() = timeEntries.firstOrNull()
 
-    var currentlyEditedEntrySaveState: TimeEntry? by mutableStateOf(null)
-    var currentlyEditedEntry = TimeEntryObservable()
+    private val hasUnsavedChanges: Boolean
+        get() {
+            val entry = currentlyEditedEntry.toTimeEntry() ?: return false
+            return TogglJson.updatePayload(entry, currentlyEditedEntrySaveState) != null
+        }
+
+    /// Edit an existing entry, or a new one if it has no ID
+    fun startEditing(entry: TimeEntry) {
+        currentlyEditedEntrySaveState = entry.takeIf { it.id != null }
+        currentlyEditedEntry = entry.toObservable()
+    }
+
+    /// Continue editing an entry after the process was restarted
+    fun resumeEditing(entry: TimeEntry, original: TimeEntry?) {
+        currentlyEditedEntrySaveState = original
+        currentlyEditedEntry = entry.toObservable()
+    }
 
     fun addOrUpdate(timeEntry: TimeEntry) {
-        val index = timeEntries.indexOfFirst { it.id == timeEntry.id }
-        if (index == -1) {
-            timeEntries.add(timeEntry)
-        } else {
-            timeEntries[index] = timeEntry
-        }
-        timeEntries.sortByDescending { it.startTime }
-
-        entriesMap[timeEntry.id] = timeEntry
-
-        if (timeEntry.id != null && currentlyEditedEntrySaveState?.id == timeEntry.id) {
-            val currentTimestamp = currentEntry?.lastUpdated
-            val newTimestamp = timeEntry.lastUpdated
-            if (currentTimestamp != null && newTimestamp != null) {
-                if (currentTimestamp.isBefore(newTimestamp)) {
-                    currentlyEditedEntrySaveState = timeEntry
-                    currentlyEditedEntry.copyPropertiesFromEntry(timeEntry)
-                }
-            }
-        }
+        setEntries(timeEntries.filter { it.id != timeEntry.id } + timeEntry)
     }
 
     fun deleteEntry(id: Long) {
-        entriesMap.remove(id)
-        val entry = timeEntries.find { it.id == id }
-        entry?.let {
-            timeEntries.remove(entry)
-        }
+        deletedIds.add(id)
+        timeEntries.removeAll { it.id == id }
     }
 
-    fun addEntries(entries: List<TimeEntry>) {
-        entries.forEach {
-            entriesMap[it.id] = it
-            if (it.id != null && it.id == currentlyEditedEntrySaveState?.id) {
-                val currentTimestamp = currentEntry?.lastUpdated
-                val newTimestamp = it.lastUpdated
-                if (currentTimestamp != null && newTimestamp != null) {
-                    if (currentTimestamp.isBefore(newTimestamp)) {
-                        currentlyEditedEntrySaveState = it
-                        currentlyEditedEntry.copyPropertiesFromEntry(it)
-                    }
-                }
+    /**
+     * Merge entries from the server, which are all those that started from `from` until just before `until`.
+     *
+     * Entries in `knownIds` that the server did not return have been deleted elsewhere. It should
+     * contain the IDs from before the request was made, as entries may have been added since then
+     */
+    fun mergeEntries(fetched: List<TimeEntry>, from: Instant, until: Instant, knownIds: Set<Long?>) {
+        val merged = timeEntries.associateBy { it.id }.toMutableMap()
+        val fetchedIds = fetched.mapTo(HashSet()) { it.id }
+        merged.values.removeAll {
+            it.id in knownIds && it.id !in fetchedIds && it.startTime >= from && it.startTime < until
+        }
+
+        for (entry in fetched) {
+            val changedAt = merged[entry.id]?.lastUpdated
+            val isOutdated = changedAt != null && entry.lastUpdated?.isBefore(changedAt) == true
+            if (!isOutdated && entry.id !in deletedIds) {
+                merged[entry.id] = entry
             }
         }
+        setEntries(merged.values)
 
-        var entriesList = entriesMap.values.toMutableList()
-        entriesList.sortByDescending { it.startTime }
-
-        timeEntries.clear()
-        timeEntries.addAll(entriesList)
-    }
-
-
-    fun refreshEverything(
-        coroutineScope: CoroutineScope,
-        apiRequest: ApiRequest,
-        onEnd: (Throwable?) -> Unit
-    ) {
-        apiRequest.quotaListener = this 
-
-        makeConcurrentRequests(
-            coroutineScope = coroutineScope, {
-                lastUpdated = Instant.now()
-                onEnd(it)
-            },
-            {
-                apiRequest.getTimeEntries(
-                    startDate = Instant.now().minusDays(7),
-                    endDate = Instant.now().plusDays(1)
-                )?.let { addEntries(it) }
-            },
-            {
-                apiRequest.getProjects()?.let {
-                    setProjects(it)
-                }
-            },
-            {
-                apiRequest.getStringTags()?.let {
-                    tags.clear()
-                    tags.addAll(it)
-                }
-            }
-        )
-    }
-
-    private fun lastEntryStopTime(currentlyEditedEntryId: Long?, withinLastNDays: Long = 1): Instant? {
-        val mostRecent = timeEntries.firstOrNull()
-        var lastEntryStopTime: Instant? = null
-
-        if (currentlyEditedEntryId == null && mostRecent != null) {
-            lastEntryStopTime = mostRecent.endTime
-        } else if (currentlyEditedEntryId == mostRecent?.id && timeEntries.count() >= 2) {
-            lastEntryStopTime = timeEntries[1].endTime
+        val original = currentlyEditedEntrySaveState
+        val latest = original?.let { timeEntries.find { entry -> entry.id == it.id } }
+        if (latest != null && latest != original && !hasUnsavedChanges) {
+            startEditing(latest)
         }
-        if (lastEntryStopTime?.isBefore(Instant.now().minusDays(withinLastNDays)) == true) {
-            lastEntryStopTime = null
-        }
-
-        return lastEntryStopTime
     }
 
-    fun lastEntryStopTime(withinLastNDays: Long = 1): Instant? {
-        return lastEntryStopTime(currentlyEditedEntrySaveState?.id, withinLastNDays)
+    fun setEntries(entries: Collection<TimeEntry>) {
+        val sorted = entries.sortedByDescending { it.startTime }
+        if (sorted != timeEntries.toList()) {
+            timeEntries.clear()
+            timeEntries.addAll(sorted)
+        }
+    }
+
+    /// When the last entry before the one being edited stopped, if it was within the last day.
+    /// Null if there are entries after the one being edited
+    fun lastEntryStopTime(editedEntryId: Long? = null): Instant? {
+        val edited = editedEntryId?.let { id -> timeEntries.find { it.id == id } }
+        val others = timeEntries.filter { it.id != editedEntryId }
+        if (edited != null && others.any { it.startTime > edited.startTime }) return null
+
+        return others.mapNotNull { it.endTime }.maxOrNull()?.takeIf { it > Instant.now().minusDays(1) }
     }
 
     fun setTags(tags: Collection<String>) {
@@ -195,29 +146,17 @@ class GodModel(
         this.projects.putAll(projects.associateBy { it.id })
     }
 
-    fun setEntries(entries: Collection<TimeEntry>) {
+    fun clear() {
+        projects.clear()
+        tags.clear()
         timeEntries.clear()
-        timeEntries.addAll(entries)
-    }
-
-    constructor(projects: List<Project>, timeEntries: List<TimeEntry>) : this(
-        projects = projects.associateBy { it.id },
-        timeEntries = timeEntries
-    )
-
-    constructor() : this(
-        projects = emptyMap(),
-        timeEntries = emptyList()
-    )
-
-    fun debugPrintEntries() {
-        timeEntries.forEach {
-            Log.d(TAG, it.description)
-        }
-    }
-    
-    companion object {
-        private const val TAG = "GodModel"
+        deletedIds.clear()
+        lastUpdated = null
+        projectsLastUpdated = null
+        personalQuota = null
+        workspaceQuota = null
+        currentlyEditedEntrySaveState = null
+        currentlyEditedEntry = TimeEntryObservable()
     }
 }
 
@@ -261,5 +200,6 @@ val mockModel = GodModel(
             null,
             3, listOf("Assignment", "Coding")
         )
-    ).sortedByDescending { it.startTime }
+    ),
+    listOf("Tag1", "Another Tag", "Assignment", "Coding")
 )

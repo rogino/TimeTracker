@@ -1,9 +1,7 @@
-package com.rioogino.timetracker.components // Corrected package name
+package com.rioogino.timetracker.components
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
-import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,15 +50,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -73,19 +72,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.rioogino.timetracker.ApiRequest
-import com.rioogino.timetracker.OnBottomReached
 import com.rioogino.timetracker.R
-import com.rioogino.timetracker.TAG
 import com.rioogino.timetracker.durationFormatter
-import com.rioogino.timetracker.makeRequestsShowingToastOnError
 import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
-import com.rioogino.timetracker.showErrorToast
+import com.rioogino.timetracker.model.toWholeSeconds
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
 import java.time.Duration
@@ -210,67 +203,28 @@ private fun formatQuotaResetTime(resetTimestamp: Instant?, now: Instant, context
     }
 }
 
-class ListPageViewModel : ViewModel() {
-    var isDownloading by mutableStateOf(false)
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
 @Composable
 fun TimeEntryListPage(
-    modifier: Modifier = Modifier,
     model: GodModel,
+    modifier: Modifier = Modifier,
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
-    now: State<Instant> = remember { mutableStateOf(Instant.now()) }, 
-    apiRequest: ApiRequest? = null,
-    context: Context, // Retained for other uses, localContext used for reset time string
-    logout: (() -> Unit)? = null,
-    goToEditEntryView: (() -> Unit)? = null,
+    now: State<Instant> = remember { mutableStateOf(Instant.now()) },
+    isRefreshing: Boolean = false,
+    isUpdatingEntry: Boolean = false,
+    isLoadingOlder: Boolean = false,
+    canLoadOlder: Boolean = false,
+    loadingOlderFailed: Boolean = false,
+    refresh: () -> Unit = {},
+    loadOlder: () -> Unit = {},
+    editEntry: (TimeEntry) -> Unit = {},
+    stopEntry: (TimeEntry) -> Unit = {},
+    continueEntry: (TimeEntry) -> Unit = {},
+    logout: () -> Unit = {},
     isDarkMode: Boolean? = null,
-    setTheme: ((Boolean?) -> Unit)? = null,
-    isRefreshing: MutableState<Boolean> = remember { mutableStateOf(false) }, 
-    contentPadding: PaddingValues = PaddingValues(),
-    vm: ListPageViewModel = viewModel(),
+    setTheme: (Boolean?) -> Unit = {},
 ) {
-    var currentlyUpdatingEntry by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
     val localContext = LocalContext.current // Use LocalContext for composable-specific context needs
-
-    fun editEntry(entry: TimeEntry?) {
-        model.currentlyEditedEntrySaveState = entry
-        model.currentlyEditedEntry = (entry ?: TimeEntry()).toObservable()
-        goToEditEntryView?.invoke()
-    }
-
-    fun stopEntry(entry: TimeEntry) {
-        currentlyUpdatingEntry = true
-        makeRequestsShowingToastOnError(
-            coroutineScope,
-            localContext, // Use localContext for toast
-            { currentlyUpdatingEntry = false },
-            {
-                apiRequest?.stopTimeEntry(entry)
-                    ?.let {
-                        model.addOrUpdate(it)
-                    }
-            }
-        )
-    }
-
-    fun resumeEntry(entry: TimeEntry) {
-        currentlyUpdatingEntry = true
-        makeRequestsShowingToastOnError(
-            coroutineScope,
-            localContext, // Use localContext for toast
-            { currentlyUpdatingEntry = false },
-            {
-                apiRequest?.newTimeEntry(entry.copy(id = null, endTime = null))?.let {
-                    apiRequest.deleteEntry(entry)
-                    model.deleteEntry(entry.id!!)
-                    model.addOrUpdate(it)
-                }
-            }
-        )
-    }
 
     Scaffold(
         topBar = {
@@ -284,24 +238,24 @@ fun TimeEntryListPage(
                     OverflowMenu {
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.logout)) },
-                            onClick = { logout?.invoke() }
+                            onClick = logout
                         )
                         if (isDarkMode != null) {
                              DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_system_theme)) },
-                                onClick = { setTheme?.invoke(null) }
+                                onClick = { setTheme(null) }
                             )
                         }
                         if (isDarkMode != true) {
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_dark_theme)) },
-                                onClick = { setTheme?.invoke(true) }
+                                onClick = { setTheme(true) }
                             )
                         }
                         if (isDarkMode != false) {
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_light_theme)) },
-                                onClick = { setTheme?.invoke(false) }
+                                onClick = { setTheme(false) }
                             )
                         }
                         Divider()
@@ -335,11 +289,7 @@ fun TimeEntryListPage(
                 enter = slideInHorizontally { width } + fadeIn(),
                 exit = slideOutHorizontally { width } + fadeOut()
             ) {
-                FloatingActionButton(onClick = {
-                    model.currentlyEditedEntrySaveState = null
-                    model.currentlyEditedEntry = TimeEntry(startTime = Instant.now()).toObservable()
-                    goToEditEntryView?.invoke()
-                }) {
+                FloatingActionButton(onClick = { editEntry(TimeEntry()) }) {
                     Icon(
                         Icons.Outlined.Add,
                         contentDescription = stringResource(R.string.create_time_entry)
@@ -360,12 +310,7 @@ fun TimeEntryListPage(
                 var dropdownOpen by remember { mutableStateOf(false) }
                 Column(modifier = Modifier.pointerInput(Unit) {
                     detectTapGestures(
-                        onTap = {
-                            model.currentlyEditedEntrySaveState = model.currentEntry
-                            model.currentlyEditedEntry =
-                                (model.currentEntry ?: TimeEntry()).toObservable()
-                            goToEditEntryView?.invoke()
-                        },
+                        onTap = { model.currentEntry?.let(editEntry) },
                         onLongPress = { dropdownOpen = true }
                     )
                 }
@@ -388,28 +333,15 @@ fun TimeEntryListPage(
                         isMostRecentEntry = true, 
                         expanded = dropdownOpen,
                         dismiss = { dropdownOpen = false },
-                        editEntry = ::editEntry,
-                        stopEntry = ::stopEntry,
-                        resumeEntry = ::resumeEntry
+                        editEntry = editEntry,
+                        stopEntry = stopEntry,
+                        continueEntry = continueEntry
                     )
                 }
             }
         }
     ) { scaffoldPaddingValues ->
-        val pullRefreshState = rememberPullRefreshState(isRefreshing.value, {
-            apiRequest?.let { currentApiRequest ->
-                isRefreshing.value = true
-                model.refreshEverything(
-                    coroutineScope = coroutineScope,
-                    apiRequest = currentApiRequest,
-                    onEnd = {
-                        isRefreshing.value = false
-                        it?.let {
-                            showErrorToast(context = localContext, error = it) // Use localContext
-                        }
-                    })
-            }
-        })
+        val pullRefreshState = rememberPullRefreshState(isRefreshing, refresh)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -426,25 +358,13 @@ fun TimeEntryListPage(
                     zoneId = zoneId,
                     now = now,
                     contentPaddingForList = scaffoldPaddingValues, 
-                    editEntry = ::editEntry,
-                    stopEntry = ::stopEntry,
-                    resumeEntry = ::resumeEntry,
-                    loadMore = {
-                        val oldest = model.timeEntries.lastOrNull()?.startTime
-                        if (oldest == null || vm.isDownloading) {
-                            return@TimeEntryListView
-                        }
-                        vm.isDownloading = true
-                        makeRequestsShowingToastOnError(coroutineScope, localContext, { // Use localContext
-                            vm.isDownloading = false
-                        }, {
-                            Log.d(TAG, "Downloading older entries, ${oldest}")
-                            apiRequest?.getTimeEntries(
-                                startDate = oldest.minus(java.time.Duration.ofDays(7)),
-                                endDate = oldest.plus(java.time.Duration.ofDays(1))
-                            )?.let { model.addEntries(it) }
-                        })
-                    }
+                    isLoadingOlder = isLoadingOlder,
+                    canLoadOlder = canLoadOlder,
+                    loadingOlderFailed = loadingOlderFailed,
+                    loadOlder = loadOlder,
+                    editEntry = editEntry,
+                    stopEntry = stopEntry,
+                    continueEntry = continueEntry
                 )
             } else {
                 Column(
@@ -454,14 +374,16 @@ fun TimeEntryListPage(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = stringResource(R.string.no_entries),
-                        style = MaterialTheme.typography.headlineSmall
-                    )
+                    if (!isRefreshing && !isLoadingOlder) {
+                        Text(
+                            text = stringResource(R.string.no_entries),
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    }
                 }
             }
-            PullRefreshIndicator(isRefreshing.value, pullRefreshState, Modifier.align(Alignment.TopCenter))
-            if (currentlyUpdatingEntry || vm.isDownloading) { 
+            PullRefreshIndicator(isRefreshing || (isLoadingOlder && model.timeEntries.isEmpty()), pullRefreshState, Modifier.align(Alignment.TopCenter))
+            if (isUpdatingEntry) {
                 Box(modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)) 
@@ -486,23 +408,34 @@ fun TimeEntryListView(
     entries: SnapshotStateList<TimeEntry>,
     projects: SnapshotStateMap<Long, Project>,
     entryCurrentlyOngoing: Boolean,
-    lastEntryStopTime: (() -> Instant?)? = null,
+    lastEntryStopTime: () -> Instant? = { null },
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     now: State<Instant> = remember { mutableStateOf(Instant.now()) }, 
     contentPaddingForList: PaddingValues = PaddingValues(),
-    editEntry: ((TimeEntry?) -> Unit)? = null,
-    stopEntry: ((TimeEntry) -> Unit)? = null,
-    resumeEntry: ((TimeEntry) -> Unit)? = null,
-    loadMore: (() -> Unit)? = null
+    isLoadingOlder: Boolean = false,
+    canLoadOlder: Boolean = false,
+    loadingOlderFailed: Boolean = false,
+    loadOlder: () -> Unit = {},
+    editEntry: (TimeEntry) -> Unit = {},
+    stopEntry: (TimeEntry) -> Unit = {},
+    continueEntry: (TimeEntry) -> Unit = {}
 ) {
     val context = LocalContext.current
     val firstItemId = entries.firstOrNull()?.id
 
     val listState: LazyListState = rememberLazyListState()
-    listState.OnBottomReached {
-        Log.d(TAG, "Load more")
-        loadMore?.invoke()
+    // Once scrolled, start loading a little before the end. Don't when the app is opened, as requests are limited
+    val isNearEnd by remember {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val remaining = layout.totalItemsCount - 1 - (layout.visibleItemsInfo.lastOrNull()?.index ?: 0)
+            !listState.canScrollForward || (listState.firstVisibleItemIndex > 0 && remaining < 8)
+        }
     }
+    LaunchedEffect(isNearEnd, canLoadOlder) {
+        if (isNearEnd && canLoadOlder) loadOlder()
+    }
+
     LazyColumn(
         state = listState, 
         modifier = modifier,
@@ -543,7 +476,7 @@ fun TimeEntryListView(
                         now = now,
                         modifier = Modifier.pointerInput(Unit) {
                             detectTapGestures(
-                                onTap = { editEntry?.invoke(entry) },
+                                onTap = { editEntry(entry) },
                                 onLongPress = { dropdownOpen = true }
                             )
                         }
@@ -557,8 +490,23 @@ fun TimeEntryListView(
                         dismiss = { dropdownOpen = false },
                         editEntry = editEntry,
                         stopEntry = stopEntry,
-                        resumeEntry = resumeEntry,
+                        continueEntry = continueEntry,
                     )
+                }
+            }
+        }
+
+        if (isLoadingOlder || loadingOlderFailed) {
+            item(key = "load_older") {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp)
+                ) {
+                    if (isLoadingOlder) {
+                        CircularProgressIndicator()
+                    } else {
+                        TextButton(onClick = loadOlder) { Text(stringResource(R.string.load_older_entries)) }
+                    }
                 }
             }
         }
@@ -568,19 +516,19 @@ fun TimeEntryListView(
 @Composable
 fun TimeEntryListItemDropdownMenu(
     entry: TimeEntry,
-    lastEntryStopTime: (() -> Instant?)? = null,
+    lastEntryStopTime: () -> Instant? = { null },
     expanded: Boolean,
     entryCurrentlyOngoing: Boolean,
     isMostRecentEntry: Boolean,
     dismiss: () -> Unit,
-    editEntry: ((TimeEntry?) -> Unit)?,
-    stopEntry: ((TimeEntry) -> Unit)?,
-    resumeEntry: ((TimeEntry) -> Unit)?
+    editEntry: (TimeEntry) -> Unit,
+    stopEntry: (TimeEntry) -> Unit,
+    continueEntry: (TimeEntry) -> Unit
 ) {
     fun editWithStartTime(startTime: Instant) {
-        val copy = entry.copy(id = null, startTime = startTime, endTime = null)
+        val copy = entry.copy(id = null, startTime = startTime.toWholeSeconds(), endTime = null)
         dismiss()
-        editEntry?.invoke(copy)
+        editEntry(copy)
     }
 
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
@@ -589,7 +537,7 @@ fun TimeEntryListItemDropdownMenu(
                 text = { Text(stringResource(R.string.start_time_entry_now)) },
                 onClick = { editWithStartTime(startTime = Instant.now()) }
             )
-            lastEntryStopTime?.invoke()?.let {
+            lastEntryStopTime()?.let {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.start_time_entry_last_stop_time)) },
                     onClick = { editWithStartTime(startTime = it) }
@@ -602,7 +550,7 @@ fun TimeEntryListItemDropdownMenu(
                     text = { Text(stringResource(R.string.continue_time_entry)) },
                     onClick = {
                         dismiss()
-                        resumeEntry?.invoke(entry)
+                        continueEntry(entry)
                     }
                 )
             }
@@ -612,7 +560,7 @@ fun TimeEntryListItemDropdownMenu(
                 text = { Text(stringResource(R.string.stop_time_entry)) },
                 onClick = {
                     dismiss()
-                    stopEntry?.invoke(entry)
+                    stopEntry(entry)
                 }
             )
         }
@@ -671,7 +619,6 @@ fun TimeEntryListView_Preview_Dark() {
     }
 }
 
-@SuppressLint("ViewModelConstructorInComposable")
 @Preview(showBackground = true, name = "TimeEntryListPage Light")
 @Composable
 fun TimeEntryListPage_Preview_Light() {
@@ -680,16 +627,11 @@ fun TimeEntryListPage_Preview_Light() {
             mockModel.onQuotaUpdated(true, 25, Instant.now().plusSeconds(3500L)) 
             TimeEntryListPage(
                 model = mockModel,
-                apiRequest = ApiRequest(),
-                context = LocalContext.current,
-                contentPadding = PaddingValues(0.dp), 
-                vm = ListPageViewModel()
             )
         }
     }
 }
 
-@SuppressLint("ViewModelConstructorInComposable")
 @Preview(showBackground = true, name = "TimeEntryListPage Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 fun TimeEntryListPage_Preview_Dark() {
@@ -698,10 +640,6 @@ fun TimeEntryListPage_Preview_Dark() {
             mockModel.onQuotaUpdated(true, 5, Instant.now().plusSeconds(120L))
             TimeEntryListPage(
                 model = mockModel,
-                apiRequest = ApiRequest(),
-                context = LocalContext.current,
-                contentPadding = PaddingValues(0.dp),
-                vm = ListPageViewModel()
             )
         }
     }

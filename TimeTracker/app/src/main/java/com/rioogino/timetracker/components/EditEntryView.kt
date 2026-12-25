@@ -1,10 +1,7 @@
 package com.rioogino.timetracker.components
 
-// Removed ExperimentalMaterialApi for M2 ExposedDropdownMenuBox, M3 is used
-// import androidx.compose.material.ExposedDropdownMenuDefaults // M2 - will be replaced by M3
-import android.annotation.SuppressLint
-import android.content.Context
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,43 +43,27 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.rioogino.timetracker.ApiRequest
 import com.rioogino.timetracker.R
-import com.rioogino.timetracker.makeRequestsShowingToastOnError
 import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Project
-import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TimeEntryObservable
 import com.rioogino.timetracker.model.mockModel
 import com.rioogino.timetracker.ui.theme.AppTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
-
-// Removed: val newlineEtAlRegex = Regex("[\n\r\t]") - Defined in LoginView.kt
-// Removed: @Composable fun TextFieldClearButton(...) - Defined in LoginView.kt
-
-class EditEntryPageViewModel: ViewModel() {
-    var isSaving by mutableStateOf(false)
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,42 +71,20 @@ fun EditEntryPage(
     model: GodModel,
     now: State<Instant> = mutableStateOf(Instant.now()),
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
-    allowEditing: Boolean = true,
-    apiRequest: ApiRequest,
-    context: Context,
-    goBack: () -> Unit,
+    isSaving: Boolean = false,
+    save: () -> Unit = {},
+    stopEntry: () -> Unit = {},
+    continueEntry: () -> Unit = {},
+    deleteEntry: () -> Unit = {},
+    goBack: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    vm: EditEntryPageViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
     val entry = model.currentlyEditedEntry
     val canSave = entry.startTime != null && entry.startTime!!.isBefore(entry.endTime ?: now.value)
-    val coroutineScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    fun save(payload: TimeEntry) {
-        vm.isSaving = true
-        focusManager.clearFocus()
-        makeRequestsShowingToastOnError(coroutineScope, context, { vm.isSaving = false }, {
-            val response = if (payload.id == null) {
-                apiRequest.newTimeEntry(payload)
-            } else {
-                if (model.currentlyEditedEntrySaveState?.endTime != null && payload.endTime == null) {
-                    val res = apiRequest.newTimeEntry(payload.copy(id = null))
-                    apiRequest.deleteEntry(payload)
-                    model.deleteEntry(payload.id)
-                    res
-                } else {
-                    apiRequest.updateTimeEntry(payload, model.currentlyEditedEntrySaveState)
-                }
-            }
-            model.currentlyEditedEntrySaveState = response
-            model.addOrUpdate(response)
-            withContext(Dispatchers.Main) {
-                goBack()
-            }
-        })
-    }
+    BackHandler(onBack = goBack)
 
     Scaffold(
         topBar = {
@@ -145,8 +104,11 @@ fun EditEntryPage(
                 },
                 actions = {
                     TextButton(
-                        onClick = { save(entry.toTimeEntry()!!) },
-                        enabled = canSave && allowEditing && !vm.isSaving,
+                        onClick = {
+                            focusManager.clearFocus()
+                            save()
+                        },
+                        enabled = canSave && !isSaving,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.primary,
                             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -163,29 +125,17 @@ fun EditEntryPage(
     ) { scaffoldPaddingValues ->
         EditEntryView(
             entry = entry,
-            lastEntryStopTime = model.lastEntryStopTime(),
+            lastEntryStopTime = model.lastEntryStopTime(entry.id),
             projects = model.projects,
             allTags = model.tags,
             now = now,
             zoneId = zoneId,
-            allowEditing = allowEditing && !vm.isSaving,
-            isSaving = vm.isSaving,
+            allowEditing = !isSaving,
+            isSaving = isSaving,
             isCurrentOrNewestTimeEntry = entry.isOngoing || model.timeEntries.firstOrNull()?.id == entry.id,
-            stopAndSaveEntry = {
-                save(it)
-            },
-            deleteEntry = { id ->
-                if (vm.isSaving) return@EditEntryView
-                vm.isSaving = true
-                focusManager.clearFocus()
-                makeRequestsShowingToastOnError(coroutineScope, context, { vm.isSaving = false }, {
-                    apiRequest.deleteEntry(entry.toTimeEntry()!!)
-                    model.deleteEntry(id)
-                    withContext(Dispatchers.Main) {
-                        goBack()
-                    }
-                })
-            },
+            stopEntry = stopEntry,
+            continueEntry = continueEntry,
+            deleteEntry = deleteEntry,
             modifier = modifier
                 .padding(contentPadding)
                 .padding(scaffoldPaddingValues)
@@ -205,8 +155,9 @@ fun EditEntryView(
     allowEditing: Boolean = true,
     isSaving: Boolean = false,
     isCurrentOrNewestTimeEntry: Boolean = false,
-    stopAndSaveEntry: (TimeEntry) -> Unit = {},
-    deleteEntry: (Long) -> Unit = {},
+    stopEntry: () -> Unit = {},
+    continueEntry: () -> Unit = {},
+    deleteEntry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -301,7 +252,7 @@ fun EditEntryView(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             if (entry.id != null) {
                 Button(
-                    onClick = { deleteEntry(entry.id!!) },
+                    onClick = deleteEntry,
                     enabled = allowEditing,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -310,9 +261,7 @@ fun EditEntryView(
             }
             if (entry.id != null && isCurrentOrNewestTimeEntry && !entry.isOngoing) {
                 Button(
-                    onClick = {
-                        stopAndSaveEntry(entry.toTimeEntry()!!.copy(endTime = null))
-                    },
+                    onClick = continueEntry,
                     enabled = allowEditing,
                 ) {
                     Text(stringResource(R.string.continue_time_entry))
@@ -320,9 +269,7 @@ fun EditEntryView(
             }
             if (entry.isOngoing) {
                 Button(
-                    onClick = {
-                        stopAndSaveEntry(entry.toTimeEntry()!!.copy(endTime = Instant.now()))
-                    },
+                    onClick = stopEntry,
                     enabled = allowEditing,
                 ) {
                     Text(stringResource(R.string.stop_time_entry))
@@ -481,46 +428,35 @@ fun SelectTagsDropdown(
 }
 
 
-@SuppressLint("ViewModelConstructorInComposable")
 @Preview(showBackground = true, name = "EditEntryPage Light")
 @Composable
 fun EditEntryPage_Preview_Light() {
     AppTheme(useDarkTheme = false) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            val previewVm = EditEntryPageViewModel()
             val mock = remember { mockModel }
             EditEntryPage(
                 model = mock, 
-                apiRequest = ApiRequest(),
-                context = LocalContext.current,
                 goBack = {},
                 contentPadding = PaddingValues(0.dp),
-                vm = previewVm,
                 modifier = Modifier.padding(16.dp)
             )
         }
     }
 }
 
-@SuppressLint("ViewModelConstructorInComposable")
 @Preview(showBackground = true, name = "EditEntryPage Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 fun EditEntryPage_Preview_Dark() {
     AppTheme(useDarkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-            val previewVm = EditEntryPageViewModel()
             val mock = remember { mockModel }
             EditEntryPage(
                 model = mock,
-                apiRequest = ApiRequest(),
-                context = LocalContext.current,
                 goBack = {},
                 contentPadding = PaddingValues(0.dp),
-                vm = previewVm,
                 modifier = Modifier.padding(16.dp) 
             )
         }
     }
 }
 
-// Reminder: Ensure R.string.selected and R.string.clear_text_field are defined in strings.xml

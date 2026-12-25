@@ -1,13 +1,10 @@
-package com.rioogino.timetracker // Corrected package name
+package com.rioogino.timetracker
 
-// import android.view.WindowManager // Not used
-// import androidx.compose.ui.graphics.Color // Not used
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,12 +13,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -30,19 +25,13 @@ import androidx.security.crypto.MasterKey
 import com.rioogino.timetracker.components.EditEntryPage
 import com.rioogino.timetracker.components.LoginView
 import com.rioogino.timetracker.components.TimeEntryListPage
-import com.rioogino.timetracker.model.GodModel
-import com.rioogino.timetracker.model.GodModelSerialized
+import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.ui.theme.AppTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Instant
-import kotlin.properties.Delegates
 
 // https://developer.android.com/studio/write/java8-support-table
 
 val timeTrackerPreferencesFileName = "main"
-// Removed top-level: const val TAG = "MainActivity"
 
 class PreferenceWrapper(context: Context, fileName: String = timeTrackerPreferencesFileName) {
     private val preferences: SharedPreferences
@@ -117,55 +106,16 @@ class PreferenceWrapper(context: Context, fileName: String = timeTrackerPreferen
 
 
 class MainActivity : ComponentActivity() {
-
-    companion object {
-        private const val TAG = "MainActivity" // TAG defined in companion object
-    }
-
-    private var model: GodModel by Delegates.notNull()
-    private var vm: MainActivityViewModel by Delegates.notNull()
+    private val vm: TimeTrackerViewModel by viewModels()
     private lateinit var handler: Handler
     private lateinit var updateTask: Runnable
-    private lateinit var apiRequest: ApiRequest
-    private lateinit var preferences: PreferenceWrapper
     private var now = mutableStateOf(Instant.now())
-
-    private fun makeGodModel(): GodModel {
-        val model: GodModel by viewModels()
-        return model
-    }
-
-    class MainActivityViewModel : ViewModel() {
-        var isRefreshing = mutableStateOf(false)
-    }
-
-    private fun makeVm(): MainActivityViewModel {
-        val vm: MainActivityViewModel by viewModels()
-        return vm
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        vm.restoreDraft(savedInstanceState)
 
-        model = makeGodModel()
-        vm = makeVm()
-        preferences = PreferenceWrapper(applicationContext)
-
-        var isDarkMode = mutableStateOf<Boolean?>(preferences.isDarkMode())
-
-        if (savedInstanceState == null) {
-            lifecycleScope.launch {
-                Log.d(TAG, "Retrieving model from disk")
-                GodModelSerialized.readAndPopulateModel(applicationContext, model)
-                Log.d(TAG, "Retrieved model from disk")
-            }
-        }
-
-        apiRequest = ApiRequest()
-        apiRequest.context = applicationContext
-        apiRequest.quotaListener = model
-        preferences.initApiRequest(apiRequest)
+        val isDarkMode = mutableStateOf(vm.preferences.isDarkMode())
 
         handler = Handler(Looper.getMainLooper())
         updateTask = Runnable {
@@ -173,28 +123,22 @@ class MainActivity : ComponentActivity() {
             handler.postDelayed(updateTask, 1000)
         }
 
-        var startDestination = "login"
-        if (apiRequest.authenticated) {
-            startDestination = "entries"
-            val lastUpdated = model.lastUpdated
-            if ((lastUpdated == null || lastUpdated.isBefore(Instant.now().minusSeconds(60)))
-                && !vm.isRefreshing.value
-            ) {
-                vm.isRefreshing.value = true
-                model.refreshEverything(
-                    coroutineScope = lifecycleScope,
-                    apiRequest = apiRequest
-                ) {
-                    vm.isRefreshing.value = false
-                    it?.let { showErrorToast(applicationContext, it) }
-                }
-            }
-        }
+        val startDestination = if (vm.apiRequest.authenticated) "entries" else "login"
 
         enableEdgeToEdge()
 
         setContent {
             val navController = rememberNavController()
+
+            fun edit(entry: TimeEntry) {
+                vm.startEditing(entry)
+                navController.navigate("edit_entry") { launchSingleTop = true }
+            }
+
+            fun closeEditPage() {
+                vm.stopEditing()
+                navController.popBackStack("entries", inclusive = false)
+            }
 
             val recommendedPadding = PaddingValues(horizontal = 16.dp, top = 8.dp)
             AppTheme(useDarkTheme = isDarkMode.value ?: isSystemInDarkTheme()) {
@@ -205,70 +149,56 @@ class MainActivity : ComponentActivity() {
                     NavHost(navController, startDestination = startDestination) {
                         composable("login") {
                             LoginView(
-                                apiRequest = apiRequest,
+                                apiRequest = vm.apiRequest,
                                 context = applicationContext,
                                 contentPadding = recommendedPadding
                             ) {
-                                preferences.saveCredentials(it.apiToken, it.defaultWorkspaceId)
-
-                                vm.isRefreshing.value = true
-                                model.refreshEverything(
-                                    coroutineScope = lifecycleScope,
-                                    apiRequest = apiRequest
-                                ) {
-                                    vm.isRefreshing.value = false
-                                    it?.let { showErrorToast(applicationContext, it) }
-                                }
-
+                                vm.onLogin(it)
                                 navController.navigate("entries") {
-                                    popUpTo("login") {
-                                        inclusive = true
-                                    }
+                                    popUpTo("login") { inclusive = true }
                                 }
                             }
                         }
                         composable("entries") {
                             TimeEntryListPage(
-                                model = model,
+                                model = vm.model,
                                 now = now,
-                                apiRequest = apiRequest,
-                                context = applicationContext,
+                                isRefreshing = vm.isRefreshing,
+                                isUpdatingEntry = vm.isUpdatingEntry,
+                                isLoadingOlder = vm.isLoadingOlder,
+                                canLoadOlder = vm.canLoadOlder,
+                                loadingOlderFailed = vm.loadingOlderFailed,
+                                refresh = { vm.refresh(includeProjects = true) },
+                                loadOlder = vm::loadOlder,
+                                editEntry = ::edit,
+                                stopEntry = vm::stopEntry,
+                                continueEntry = vm::continueEntry,
                                 logout = {
+                                    vm.logout()
                                     navController.navigate("login") {
                                         popUpTo("entries") { inclusive = true }
-                                        preferences.clearCredentials()
-                                        lifecycleScope.launch {
-                                            GodModelSerialized.clear(applicationContext)
-                                        }
                                     }
                                 },
-                                goToEditEntryView = {
-                                    navController.navigate("edit_entry")
-                                },
-                                isRefreshing = vm.isRefreshing,
-                                contentPadding = recommendedPadding,
                                 isDarkMode = isDarkMode.value,
                                 setTheme = {
                                     isDarkMode.value = it
-                                    lifecycleScope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            preferences.setTheme(isDarkMode.value)
-                                        }
-                                    }
+                                    vm.preferences.setTheme(it)
                                 }
                             )
                         }
                         composable("edit_entry") {
+                            LaunchedEffect(vm.isEditFinished) {
+                                if (vm.isEditFinished) closeEditPage()
+                            }
                             EditEntryPage(
-                                model = model,
+                                model = vm.model,
                                 now = now,
-                                apiRequest = apiRequest,
-                                context = applicationContext,
-                                goBack = {
-                                    if (navController.previousBackStackEntry != null) {
-                                        navController.popBackStack()
-                                    }
-                                },
+                                isSaving = vm.isSaving,
+                                save = vm::saveEditedEntry,
+                                stopEntry = vm::stopEditedEntry,
+                                continueEntry = vm::continueEditedEntry,
+                                deleteEntry = vm::deleteEditedEntry,
+                                goBack = ::closeEditPage,
                                 contentPadding = recommendedPadding
                             )
                         }
@@ -281,21 +211,17 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         handler.post(updateTask)
+        vm.refreshIfStale()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        vm.saveDraft(outState)
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(updateTask)
-        if (apiRequest.authenticated) {
-            lifecycleScope.launch {
-                if (model.timeEntries.isEmpty() && model.projects.isEmpty() && model.tags.isEmpty()) {
-                    return@launch
-                }
-
-                Log.d(TAG, "Saving model to disk")
-                GodModelSerialized.saveModelToFile(applicationContext, model)
-                Log.d(TAG, "Saved model to disk")
-            }
-        }
+        vm.saveCache()
     }
 }
