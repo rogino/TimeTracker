@@ -19,6 +19,13 @@ fun systemTimeFormatter(context: Context, zoneId: ZoneId): DateTimeFormatter =
 fun systemDateFormatter(context: Context, zoneId: ZoneId): DateTimeFormatter =
     DateTimeFormatter.ofPattern((DateFormat.getDateFormat(context) as SimpleDateFormat).toPattern()).withZone(zoneId)
 
+/// The time, and "yesterday" if it was then. For times within the last day
+fun recentTimeText(context: Context, time: Instant, zoneId: ZoneId): String {
+    val text = systemTimeFormatter(context, zoneId).format(time)
+    val isToday = time.atZone(zoneId).toLocalDate() == LocalDate.now(zoneId)
+    return if (isToday) text else context.getString(R.string.time_yesterday, text)
+}
+
 /// The date picker represents a date as midnight in UTC, whatever the time zone is
 fun LocalDate.toPickerMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 

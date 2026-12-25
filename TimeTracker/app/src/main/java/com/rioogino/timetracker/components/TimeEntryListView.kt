@@ -2,22 +2,9 @@ package com.rioogino.timetracker.components
 
 import android.content.Context
 import android.content.res.Configuration
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,14 +16,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,30 +35,30 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
-import com.rioogino.timetracker.durationFormatter
 import com.rioogino.timetracker.model.GodModel
+import com.rioogino.timetracker.model.Message
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
-import com.rioogino.timetracker.model.stoppedRecently
-import com.rioogino.timetracker.model.toWholeSeconds
+import com.rioogino.timetracker.recentTimeText
+import com.rioogino.timetracker.shortDuration
 import com.rioogino.timetracker.systemTimeFormatter
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
@@ -109,7 +95,7 @@ fun groupEntries(
 }
 
 @Composable
-fun OverflowMenu(content: @Composable () -> Unit) {
+fun OverflowMenu(content: @Composable (close: () -> Unit) -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
 
     IconButton(onClick = {
@@ -124,7 +110,7 @@ fun OverflowMenu(content: @Composable () -> Unit) {
         expanded = showMenu,
         onDismissRequest = { showMenu = false }
     ) {
-        content()
+        content { showMenu = false }
     }
 }
 
@@ -159,40 +145,78 @@ private fun formatQuotaResetTime(resetTimestamp: Instant?, now: Instant, context
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeEntryListPage(
     model: GodModel,
+    presets: List<Preset>,
     modifier: Modifier = Modifier,
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     now: State<Instant> = remember { mutableStateOf(Instant.now()) },
     isRestoringCache: Boolean = false,
     isRefreshing: Boolean = false,
     isUpdatingEntry: Boolean = false,
+    startingEntry: TimeEntry? = null,
     isLoadingOlder: Boolean = false,
     canLoadOlder: Boolean = false,
     loadingOlderFailed: Boolean = false,
+    message: Message? = null,
+    dismissMessage: (Message) -> Unit = {},
     refresh: () -> Unit = {},
     loadOlder: () -> Unit = {},
     editEntry: (TimeEntry) -> Unit = {},
     stopEntry: (TimeEntry) -> Unit = {},
-    continueEntry: (TimeEntry) -> Unit = {},
+    start: (preset: Preset, fromLastStop: Boolean) -> Unit = { _, _ -> },
+    fillIn: (preset: Preset, fromLastStop: Boolean) -> Unit = { _, _ -> },
+    arrangePresets: () -> Unit = {},
     logout: () -> Unit = {},
     isDarkMode: Boolean? = null,
     setTheme: (Boolean?) -> Unit = {},
 ) {
     val localContext = LocalContext.current // Use LocalContext for composable-specific context needs
+    val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
+    var fromLastStop by rememberSaveable { mutableStateOf(false) }
+
+    fun startPreset(preset: Preset) {
+        start(preset, fromLastStop)
+        fromLastStop = false
+    }
+
+    fun fillInPreset(preset: Preset) {
+        fillIn(preset, fromLastStop)
+        fromLastStop = false
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(R.string.time_entries)) },
+                title = {
+                    val total by remember(zoneId) {
+                        derivedStateOf {
+                            val entries = model.timeEntries.filter { it.startTime.atZone(zoneId).toLocalDate() == today }
+                            if (entries.isEmpty()) ""
+                            else shortDuration(TimeEntryPeriod(today, "", entries).totalDuration(now.value))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.today), modifier = Modifier.alignByBaseline())
+                        Text(
+                            text = total,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.alignByBaseline()
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                     titleContentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 actions = {
-                    OverflowMenu {
+                    IconButton(onClick = arrangePresets) {
+                        Icon(Icons.Outlined.Edit, stringResource(R.string.arrange_presets))
+                    }
+                    OverflowMenu { close ->
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.logout)) },
                             onClick = logout
@@ -200,22 +224,31 @@ fun TimeEntryListPage(
                         if (isDarkMode != null) {
                              DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_system_theme)) },
-                                onClick = { setTheme(null) }
+                                onClick = {
+                                    close()
+                                    setTheme(null)
+                                }
                             )
                         }
                         if (isDarkMode != true) {
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_dark_theme)) },
-                                onClick = { setTheme(true) }
+                                onClick = {
+                                    close()
+                                    setTheme(true)
+                                }
                             )
                         }
                         if (isDarkMode != false) {
                             DropdownMenuItem(
                                 text = { Text(text = stringResource(R.string.use_light_theme)) },
-                                onClick = { setTheme(false) }
+                                onClick = {
+                                    close()
+                                    setTheme(false)
+                                }
                             )
                         }
-                        Divider()
+                        HorizontalDivider()
                         val remaining = model.tightestQuota?.remaining
                         val resetTimestamp = model.tightestQuota?.resetTimestamp
 
@@ -240,40 +273,40 @@ fun TimeEntryListPage(
                 }
             )
         },
-        floatingActionButton = {
-            val width = with(LocalDensity.current) { 100.dp.roundToPx() }
-            AnimatedVisibility(visible = model.currentEntry == null,
-                enter = slideInHorizontally { width } + fadeIn(),
-                exit = slideOutHorizontally { width } + fadeOut()
-            ) {
-                FloatingActionButton(onClick = { editEntry(TimeEntry()) }) {
-                    Icon(
-                        Icons.Outlined.Add,
-                        contentDescription = stringResource(R.string.create_time_entry)
+        snackbarHost = { MessageBar(message, dismissMessage) },
+        bottomBar = {
+            val running = startingEntry ?: model.currentEntry
+            Column {
+                PresetRow(
+                    presets = presets,
+                    projects = model.projects,
+                    running = running?.let(::Preset),
+                    enabled = !isUpdatingEntry,
+                    start = ::startPreset,
+                    fillIn = ::fillInPreset,
+                    openRunning = { model.currentEntry?.let(editEntry) },
+                    arrange = arrangePresets
+                )
+                if (running != null) {
+                    CurrentEntryBar(
+                        entry = running,
+                        project = model.projects[running.projectId],
+                        now = now,
+                        zoneId = zoneId,
+                        isUpdating = isUpdatingEntry,
+                        onClick = { model.currentEntry?.let(editEntry) },
+                        stop = { model.currentEntry?.let(stopEntry) }
+                    )
+                } else {
+                    val lastStop = model.lastEntryStopTime()
+                    StartBar(
+                        lastStop = lastStop?.let { recentTimeText(localContext, it, zoneId) },
+                        fromLastStop = fromLastStop && lastStop != null,
+                        setFromLastStop = { fromLastStop = it },
+                        createEntry = { fillInPreset(Preset("")) },
+                        enabled = !isUpdatingEntry
                     )
                 }
-            }
-        },
-        bottomBar = {
-            val currentEntry = model.currentEntry
-            // Keep showing the last entry while the bar slides away
-            val lastEntry = remember { mutableStateOf(currentEntry) }
-            SideEffect { if (currentEntry != null) lastEntry.value = currentEntry }
-
-            AnimatedVisibility(visible = currentEntry != null,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut()
-            ) {
-                val entry = currentEntry ?: lastEntry.value ?: return@AnimatedVisibility
-                CurrentEntryBar(
-                    entry = entry,
-                    project = model.projects[entry.projectId],
-                    now = now,
-                    zoneId = zoneId,
-                    enabled = !isUpdatingEntry,
-                    onClick = { model.currentEntry?.let(editEntry) },
-                    stop = { model.currentEntry?.let(stopEntry) }
-                )
             }
         }
     ) { scaffoldPaddingValues ->
@@ -289,19 +322,16 @@ fun TimeEntryListPage(
                     modifier = modifier,
                     entries = model.timeEntries,
                     projects = model.projects,
-                    entryCurrentlyOngoing = model.currentEntry != null,
-                    lastEntryStopTime = { model.lastEntryStopTime() },
+                    canStart = !isUpdatingEntry,
                     zoneId = zoneId,
                     now = now,
-                    // Leave space to scroll the last entry above the add button
-                    contentPaddingForList = PaddingValues(bottom = if (model.currentEntry == null) 88.dp else 0.dp),
                     isLoadingOlder = isLoadingOlder,
                     canLoadOlder = canLoadOlder,
                     loadingOlderFailed = loadingOlderFailed,
                     loadOlder = loadOlder,
                     editEntry = editEntry,
-                    stopEntry = stopEntry,
-                    continueEntry = continueEntry
+                    start = ::startPreset,
+                    fillIn = ::fillInPreset
                 )
             } else {
                 Column(
@@ -319,46 +349,29 @@ fun TimeEntryListPage(
                     }
                 }
             }
-            if (isUpdatingEntry) {
-                Box(modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)) 
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = { }
-                    ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+/// All entries, except for the running one. The total for today is in the top bar
 @Composable
 fun TimeEntryListView(
     modifier: Modifier = Modifier,
     entries: SnapshotStateList<TimeEntry>,
     projects: SnapshotStateMap<Long, Project>,
-    entryCurrentlyOngoing: Boolean,
-    lastEntryStopTime: () -> Instant? = { null },
+    canStart: Boolean = true,
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
-    now: State<Instant> = remember { mutableStateOf(Instant.now()) }, 
-    contentPaddingForList: PaddingValues = PaddingValues(),
+    now: State<Instant> = remember { mutableStateOf(Instant.now()) },
     isLoadingOlder: Boolean = false,
     canLoadOlder: Boolean = false,
     loadingOlderFailed: Boolean = false,
     loadOlder: () -> Unit = {},
     editEntry: (TimeEntry) -> Unit = {},
-    stopEntry: (TimeEntry) -> Unit = {},
-    continueEntry: (TimeEntry) -> Unit = {}
+    start: (Preset) -> Unit = {},
+    fillIn: (Preset) -> Unit = {}
 ) {
     val context = LocalContext.current
     val timeFormatter = remember(context, zoneId) { systemTimeFormatter(context, zoneId) }
-    val firstItemId = entries.firstOrNull()?.id
 
     // `now` changes every second, but the groups only change with the entries or the date
     val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
@@ -382,12 +395,11 @@ fun TimeEntryListView(
     }
 
     LazyColumn(
-        state = listState, 
-        modifier = modifier,
-        contentPadding = contentPaddingForList
+        state = listState,
+        modifier = modifier
     ) {
         groups.forEach { group ->
-            stickyHeader(key = group.date.toString()) {
+            if (group.date != today) stickyHeader(key = group.date.toString()) {
                 Surface(tonalElevation = 1.dp, color = MaterialTheme.colorScheme.surfaceVariant) { 
                     Row(
                         modifier = Modifier
@@ -410,39 +422,17 @@ fun TimeEntryListView(
                 }
             }
 
-            items(items = group.entries, key = { it.id ?: it.startTime.toString() }) { entry -> 
-                Divider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp) 
-                var dropdownOpen by remember { mutableStateOf(false) }
-                // There is nothing in the menu for a finished entry while another is running
-                val hasMenu = entry.isOngoing || !entryCurrentlyOngoing
-                Box(
-                    modifier = Modifier
-                        .combinedClickable(
-                            onClickLabel = stringResource(R.string.edit_time_entry),
-                            onLongClickLabel = if (hasMenu) stringResource(R.string.more) else null,
-                            onLongClick = if (hasMenu) ({ dropdownOpen = true }) else null,
-                            onClick = { editEntry(entry) }
-                        )
-                        .padding(horizontal = 16.dp)
-                ) {
-                    TimeEntryListItem(
-                        timeEntry = entry,
-                        projects = projects,
-                        timeFormatter = timeFormatter,
-                        now = now
-                    )
-                    TimeEntryListItemDropdownMenu(
-                        entry = entry,
-                        lastEntryStopTime = lastEntryStopTime,
-                        entryCurrentlyOngoing = entryCurrentlyOngoing,
-                        isMostRecentEntry = entry.id == firstItemId,
-                        expanded = dropdownOpen,
-                        dismiss = { dropdownOpen = false },
-                        editEntry = editEntry,
-                        stopEntry = stopEntry,
-                        continueEntry = continueEntry,
-                    )
-                }
+            items(items = group.entries.filter { !it.isOngoing }, key = { it.id ?: it.startTime.toString() }) { entry ->
+                TimeEntryListItem(
+                    timeEntry = entry,
+                    project = projects[entry.projectId],
+                    timeFormatter = timeFormatter,
+                    canStart = canStart,
+                    edit = { editEntry(entry) },
+                    start = { start(Preset(entry)) },
+                    fillIn = { fillIn(Preset(entry)) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
             }
         }
 
@@ -464,58 +454,6 @@ fun TimeEntryListView(
 }
 
 @Composable
-fun TimeEntryListItemDropdownMenu(
-    entry: TimeEntry,
-    lastEntryStopTime: () -> Instant? = { null },
-    expanded: Boolean,
-    entryCurrentlyOngoing: Boolean,
-    isMostRecentEntry: Boolean,
-    dismiss: () -> Unit,
-    editEntry: (TimeEntry) -> Unit,
-    stopEntry: (TimeEntry) -> Unit,
-    continueEntry: (TimeEntry) -> Unit
-) {
-    fun editWithStartTime(startTime: Instant) {
-        val copy = entry.copy(id = null, startTime = startTime.toWholeSeconds(), endTime = null)
-        dismiss()
-        editEntry(copy)
-    }
-
-    DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
-        if (!entryCurrentlyOngoing) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.start_time_entry_now)) },
-                onClick = { editWithStartTime(startTime = Instant.now()) }
-            )
-            lastEntryStopTime()?.let {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.start_time_entry_last_stop_time)) },
-                    onClick = { editWithStartTime(startTime = it) }
-                )
-            }
-            if (isMostRecentEntry && stoppedRecently(entry.endTime)) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.continue_time_entry)) },
-                    onClick = {
-                        dismiss()
-                        continueEntry(entry)
-                    }
-                )
-            }
-        }
-        if (entry.isOngoing) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.stop_time_entry)) },
-                onClick = {
-                    dismiss()
-                    stopEntry(entry)
-                }
-            )
-        }
-    }
-}
-
-@Composable
 fun GroupDurationText(
     group: TimeEntryPeriod,
     now: State<Instant> = remember { mutableStateOf(Instant.now()) }, 
@@ -524,68 +462,17 @@ fun GroupDurationText(
     // Finished entries don't depend on the current time, so don't update their groups every second
     val duration = group.totalDuration(if (group.isOngoing) now.value else Instant.EPOCH)
     Text(
-        text = stringResource(
-            id = R.string.total_group_duration,
-            durationFormatter(duration, numComponents = if (group.isOngoing) 10 else 2)
-        ),
+        text = shortDuration(duration),
         style = MaterialTheme.typography.bodyMedium,
         modifier = modifier
     )
 }
 
-
-@Preview(showBackground = true, name = "TimeEntryListView Light")
+@Preview(name = "TimeEntryListPage Light")
+@Preview(name = "TimeEntryListPage Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-fun TimeEntryListView_Preview_Light() {
-    AppTheme(useDarkTheme = false) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            TimeEntryListView(
-                entries = mockModel.timeEntries,
-                projects = mockModel.projects,
-                entryCurrentlyOngoing = false,
-                contentPaddingForList = PaddingValues(bottom = 56.dp) 
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, name = "TimeEntryListView Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-fun TimeEntryListView_Preview_Dark() {
-    AppTheme(useDarkTheme = true) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            TimeEntryListView(
-                entries = mockModel.timeEntries,
-                projects = mockModel.projects,
-                entryCurrentlyOngoing = false,
-                contentPaddingForList = PaddingValues(bottom = 56.dp)
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, name = "TimeEntryListPage Light")
-@Composable
-fun TimeEntryListPage_Preview_Light() {
-    AppTheme(useDarkTheme = false) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            mockModel.onQuotaUpdated(true, 25, Instant.now().plusSeconds(3500L)) 
-            TimeEntryListPage(
-                model = mockModel,
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true, name = "TimeEntryListPage Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-fun TimeEntryListPage_Preview_Dark() {
-    AppTheme(useDarkTheme = true) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            mockModel.onQuotaUpdated(true, 5, Instant.now().plusSeconds(120L))
-            TimeEntryListPage(
-                model = mockModel,
-            )
-        }
+fun TimeEntryListPage_Preview() {
+    AppTheme {
+        TimeEntryListPage(model = mockModel, presets = mockModel.timeEntries.map(::Preset))
     }
 }

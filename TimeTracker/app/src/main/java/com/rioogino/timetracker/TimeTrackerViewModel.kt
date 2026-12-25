@@ -2,6 +2,7 @@ package com.rioogino.timetracker
 
 import android.app.Application
 import android.os.Bundle
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -10,7 +11,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Me
+import com.rioogino.timetracker.model.Message
+import com.rioogino.timetracker.model.MessageAction
 import com.rioogino.timetracker.model.ModelCache
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.UnconfirmedEntry
@@ -24,6 +28,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 
@@ -37,6 +42,9 @@ private const val REFRESH_DAYS = 7L
 /// Toggl allows 30 personal requests per hour, and each refresh uses at least one
 private val STALE_AFTER = Duration.ofMinutes(3)
 private val PROJECTS_STALE_AFTER = Duration.ofHours(1)
+
+/// After a longer break, an entry which was just started probably didn't start when the last one stopped
+private val LONGEST_LIKELY_GAP = Duration.ofHours(4)
 
 /// How far back to look for older entries before giving up, for when there are gaps between them
 private val OLDER_ENTRIES_STEPS_DAYS = listOf(7L, 28L, 90L)
@@ -59,6 +67,13 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         apiRequest.context = application
         apiRequest.quotaListener = model
         preferences.initApiRequest(apiRequest)
+    }
+
+    /// Presets in the order chosen by the user
+    val presets = mutableStateListOf<Preset>()
+
+    init {
+        loadPresets()
     }
 
     private val cache = ModelCache(application)
@@ -88,8 +103,19 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     val canLoadOlder: Boolean
         get() = !isRefreshing && !isLoadingOlder && !loadingOlderFailed && !reachedOldest
 
-    /// An entry is being stopped or continued from the list
+    /// An entry is being started, stopped or changed from the list
     var isUpdatingEntry by mutableStateOf(false)
+        private set
+
+    /// An entry that Toggl hasn't confirmed the start of yet
+    var startingEntry by mutableStateOf<TimeEntry?>(null)
+        private set
+
+    /// What the user wants to start while another entry is running, until they choose what to do with that one
+    var switchingTo by mutableStateOf<Preset?>(null)
+        private set
+
+    var message by mutableStateOf<Message?>(null)
         private set
 
     /// The entry on the edit page is being saved or deleted
@@ -119,6 +145,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     fun onLogin(me: Me) {
         preferences.saveCredentials(me.apiToken, me.defaultWorkspaceId)
+        loadPresets()
         refresh(includeProjects = true)
     }
 
@@ -129,12 +156,16 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         preferences.clearCredentials()
         cache.clear()
         model.clear()
+        presets.clear()
         oldestFetched = null
         reachedOldest = false
         loadingOlderFailed = false
         isRefreshing = false
         isLoadingOlder = false
         isUpdatingEntry = false
+        startingEntry = null
+        switchingTo = null
+        message = null
         isOutdated = true
         undeletedOriginal = null
         editSession = null
@@ -244,6 +275,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
     }
 
     fun startEditing(entry: TimeEntry) {
+        message = null
         openEditSession(Any())
         model.startEditing(entry)
     }
@@ -315,19 +347,192 @@ class TimeTrackerViewModel @JvmOverloads constructor(
             !original.isOngoing -> apiRequest.updateTimeEntry(stopped, original)?.let(model::addOrUpdate)
             else -> {
                 apiRequest.updateTimeEntry(entry, original)?.let(model::addOrUpdate)
-                model.addOrUpdate(apiRequest.stopTimeEntry(entry))
+                stop(entry)
             }
         }
     }
 
-    /// Save the entry being edited, making it run again
-    fun continueEditedEntry() = edit { entry, _, session -> replaceWithRunningEntry(entry, session) }
+    fun deleteEditedEntry() = edit { _, original, _ ->
+        if (original == null) return@edit
+        delete(original)
+        showMessage(text(R.string.message_deleted, nameOf(original)), undo { createOrKeep(original.copy(id = null)) })
+    }
 
-    fun deleteEditedEntry() = edit { _, original, _ -> original?.let { delete(it) } }
+    fun stopEntry(entry: TimeEntry) = updateFromList { stop(entry) }
 
-    fun stopEntry(entry: TimeEntry) = updateFromList { model.addOrUpdate(apiRequest.stopTimeEntry(entry)) }
+    private suspend fun stop(entry: TimeEntry) {
+        val stopped = apiRequest.stopTimeEntry(entry)
+        model.addOrUpdate(stopped)
+        showMessage(
+            text(R.string.message_stopped_at, timeText(stopped.endTime ?: Instant.now())),
+            MessageAction(text(R.string.undo)) { continueEntry(stopped) }
+        )
+    }
 
     fun continueEntry(entry: TimeEntry) = updateFromList { replaceWithRunningEntry(entry, entry) }
+
+    /// Start something, or ask what to do if another entry is running
+    fun requestStart(preset: Preset, fromLastStop: Boolean = false) {
+        if (isUpdatingEntry) return
+        if (model.currentEntry != null) {
+            message = null
+            switchingTo = preset
+        } else {
+            val now = Instant.now().toWholeSeconds()
+            val lastStop = model.lastEntryStopTime()
+            start(preset.toEntry(lastStop?.takeIf { fromLastStop } ?: now), now, lastStop)
+        }
+    }
+
+    private fun start(entry: TimeEntry, now: Instant, lastStop: Instant?) = updateFromList(starting = entry) {
+        val likelyLastStop = lastStop?.takeIf { Duration.between(it, now) < LONGEST_LIKELY_GAP }
+        val alternative = if (entry.startTime == now) likelyLastStop else now
+        showStarted(createOrKeep(entry), alternative)
+    }
+
+    private fun showStarted(entry: TimeEntry, alternative: Instant?) {
+        val useAlternative = alternative?.takeIf { timeText(it) != timeText(entry.startTime) }?.let { time ->
+            MessageAction(text(R.string.use_time, timeText(time))) {
+                updateFromList {
+                    val current = latest(entry)
+                    showStarted(update(current.copy(startTime = time), current), current.startTime)
+                }
+            }
+        }
+        showMessage(
+            text(R.string.message_started_at, timeText(entry.startTime)),
+            undo { delete(entry) },
+            useAlternative
+        )
+    }
+
+    fun cancelSwitching() {
+        switchingTo = null
+    }
+
+    /// Stop the running entry at the given time and start another then
+    fun switchTo(preset: Preset, time: Instant) {
+        switchingTo = null
+        val running = model.currentEntry ?: return requestStart(preset)
+        val entry = preset.toEntry(time)
+        updateFromList(starting = entry) {
+            val stopped = try {
+                update(running.copy(endTime = entry.startTime), running)
+            } catch (err: TogglApiException) {
+                keepForLater(entry)
+                throw err
+            }
+            val started = createOrKeep(entry)
+            showMessage(
+                text(R.string.message_switched, nameOf(stopped), nameOf(started)),
+                undo {
+                    delete(started)
+                    val current = latest(stopped)
+                    replaceWithRunningEntry(current, current)
+                }
+            )
+        }
+    }
+
+    /// Change what the running entry is for, keeping its start time
+    fun changeRunningEntryTo(preset: Preset) {
+        switchingTo = null
+        val running = model.currentEntry ?: return
+        updateFromList {
+            fun TimeEntry.withDetailsOf(other: Preset) =
+                copy(description = other.description, projectId = other.projectId, tagNames = other.tagNames)
+
+            val changed = update(running.withDetailsOf(preset), running)
+            showMessage(
+                text(R.string.message_changed_to, nameOf(changed)),
+                undo { latest(changed).let { update(it.withDetailsOf(Preset(running)), it) } }
+            )
+        }
+    }
+
+    /// A new entry to finish filling in. While something is running, it's for the time before that
+    fun newEntry(preset: Preset, fromLastStop: Boolean = false): TimeEntry {
+        val running = model.currentEntry
+            ?: return preset.toEntry(model.lastEntryStopTime()?.takeIf { fromLastStop } ?: Instant.now())
+        val (start, end) = model.gapBeforeCurrentEntry() ?: (running.startTime to running.startTime)
+        return preset.toEntry(start, end)
+    }
+
+    /// If creating the entry fails, open it on the edit page so that its start time isn't lost
+    private suspend fun createOrKeep(entry: TimeEntry): TimeEntry {
+        val session = Any()
+        return try {
+            create(entry, session)
+        } catch (err: TogglApiException) {
+            keepForLater(entry, session)
+            throw err
+        }
+    }
+
+    private fun keepForLater(entry: TimeEntry, session: Any = Any()) {
+        failedEdits.add(FailedEdit(session, entry, original = null))
+    }
+
+    private suspend fun update(entry: TimeEntry, original: TimeEntry): TimeEntry =
+        apiRequest.updateTimeEntry(entry, original)?.also(model::addOrUpdate) ?: original
+
+    /// The entry as it is now, as it may have been refreshed or replaced since
+    private fun latest(entry: TimeEntry): TimeEntry = model.timeEntries.find { it.id == entry.id } ?: entry
+
+    fun dismissMessage(message: Message) {
+        if (this.message === message) this.message = null
+    }
+
+    private fun showMessage(text: String, vararg actions: MessageAction?) {
+        message = Message(text, actions.filterNotNull())
+    }
+
+    private fun undo(action: suspend () -> Unit) = MessageAction(text(R.string.undo)) { updateFromList(action = action) }
+
+    private fun text(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    private fun nameOf(entry: TimeEntry) = entry.description.ifBlank {
+        model.projects[entry.projectId]?.name ?: text(R.string.no_description)
+    }
+
+    private fun timeText(time: Instant) = recentTimeText(getApplication(), time, ZoneId.systemDefault())
+
+    private fun loadPresets() {
+        presets.clear()
+        apiRequest.defaultWorkspaceId?.let { presets.addAll(preferences.getPresets(it)) }
+    }
+
+    private fun savePresets() {
+        apiRequest.defaultWorkspaceId?.let { preferences.setPresets(it, presets) }
+    }
+
+    fun addPreset(preset: Preset, index: Int = presets.size) {
+        if (presets.any { it.matches(preset) }) return
+        presets.add(index.coerceAtMost(presets.size), preset)
+        savePresets()
+    }
+
+    fun removePreset(preset: Preset, offerUndo: Boolean = false) {
+        val index = presets.indexOfFirst { it.matches(preset) }
+        if (index == -1) return
+        val removed = presets.removeAt(index)
+        savePresets()
+        if (offerUndo) {
+            val name = nameOf(removed.toEntry(Instant.EPOCH))
+            showMessage(
+                text(R.string.message_removed, name),
+                MessageAction(text(R.string.undo)) {
+                    message = null
+                    addPreset(removed, index)
+                }
+            )
+        }
+    }
+
+    fun movePreset(from: Int, to: Int) {
+        presets.add(to, presets.removeAt(from))
+        savePresets()
+    }
 
     fun deleteUndeletedOriginal() = updateFromList {
         val original = undeletedOriginal
@@ -360,12 +565,15 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun updateFromList(action: suspend () -> Unit) {
+    private fun updateFromList(starting: TimeEntry? = null, action: suspend () -> Unit) {
         if (isUpdatingEntry) return
         isUpdatingEntry = true
+        startingEntry = starting
+        message = null
         changeScope.launch {
             val error = attempt(action)
             isUpdatingEntry = false
+            startingEntry = null
             if (error != null) {
                 showError(error)
                 if (mayHaveChanged(error)) {
@@ -382,7 +590,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         error is TogglApiException && (error.mayHaveSucceeded || error.code == 404)
 
     /// `attemptKey` must be the same when trying again to create an entry, and different for all other entries
-    private suspend fun create(entry: TimeEntry, attemptKey: Any, replaces: TimeEntry? = null) {
+    private suspend fun create(entry: TimeEntry, attemptKey: Any, replaces: TimeEntry? = null): TimeEntry {
         val existing = unconfirmedEntries[attemptKey]?.let { apiRequest.findCreatedEntry(it) }
         val created = if (existing != null) {
             val changed = entry.copy(
@@ -418,6 +626,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
             isOutdated = true
             refreshIfStale()
         }
+        return created
     }
 
     /// Toggl can't make a finished entry run again, so replace it with a copy that is running

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Looper
 import com.rioogino.timetracker.FakeToggl.Failure
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.toWholeSeconds
 import org.junit.After
@@ -109,7 +110,8 @@ class TimeTrackerViewModelTest {
     fun asksToDeleteTheOriginalAfterLeavingTheEditPage() {
         loseCreateReplies(lookupFails = true)
         vm.startEditing(finished)
-        vm.continueEditedEntry()
+        vm.model.currentlyEditedEntry.endTime = null
+        vm.saveEditedEntry()
         waitUntilIdle()
         assertFalse(vm.isEditFinished)
 
@@ -227,5 +229,172 @@ class TimeTrackerViewModelTest {
         replied.countDown()
         waitUntilIdle()
         assertEquals("New timer", vm.model.timeEntries.single { it.isOngoing }.description)
+    }
+
+    private val preset = Preset("Meeting", projectId = 5, tagNames = listOf("a", "b"))
+
+    private fun undo() {
+        vm.message!!.actions.first().run()
+        waitUntilIdle()
+    }
+
+    /// Start something that has been running for ten minutes, as `finished` stopped then
+    private fun startFromLastStop(): TimeEntry {
+        vm.requestStart(Preset("Reading"), fromLastStop = true)
+        waitUntilIdle()
+        return toggl.running.single()
+    }
+
+    @Test
+    fun startsAPresetNowOrFromTheLastStop() {
+        vm.requestStart(preset)
+        assertEquals("Meeting", vm.startingEntry?.description)
+        waitUntilIdle()
+        assertNull(vm.startingEntry)
+        val started = toggl.running.single()
+        assertEquals(preset, Preset(started).copy(workspaceId = null))
+        assertTrue(started.startTime >= now)
+
+        // The message offers the other time, and then the first one again
+        vm.message!!.actions[1].run()
+        waitUntilIdle()
+        assertEquals(finished.endTime, toggl.running.single().startTime)
+        vm.message!!.actions[1].run()
+        waitUntilIdle()
+        assertEquals(started.startTime, toggl.running.single().startTime)
+
+        undo()
+        assertEquals(listOf(finished.id), toggl.entries.keys.toList())
+        assertEquals(listOf(finished.id), vm.model.timeEntries.map { it.id })
+    }
+
+    @Test
+    fun aFailedStartIsOpenedWithItsStartTime() {
+        toggl.failure = { if (it.startsWith("POST")) Failure.REFUSE else null }
+        vm.requestStart(preset, fromLastStop = true)
+        waitUntilIdle()
+        assertTrue(vm.canReopenFailedEdit)
+
+        vm.reopenFailedEdit()
+        assertEquals("Meeting", vm.model.currentlyEditedEntry.description)
+        assertEquals(finished.endTime, vm.model.currentlyEditedEntry.startTime)
+
+        toggl.failure = { null }
+        vm.saveEditedEntry()
+        waitUntilIdle()
+        assertTrue(vm.isEditFinished)
+        assertEquals(finished.endTime, toggl.running.single().startTime)
+    }
+
+    @Test
+    fun asksBeforeStartingWhileSomethingIsRunning() {
+        startFromLastStop()
+        val requests = toggl.requests.size
+        vm.requestStart(preset)
+        assertEquals(preset, vm.switchingTo)
+        vm.cancelSwitching()
+        assertNull(vm.switchingTo)
+        assertEquals(requests, toggl.requests.size)
+    }
+
+    @Test
+    fun switchingEarlierDoesNotCountTheTimeTwice() {
+        val running = startFromLastStop()
+        val switchTime = now.minusSeconds(300)
+        vm.switchTo(preset, switchTime)
+        waitUntilIdle()
+        assertEquals(switchTime, toggl.entries[running.id]?.endTime)
+        assertEquals(switchTime, toggl.running.single().startTime)
+        assertEquals("Meeting", toggl.running.single().description)
+        assertEquals(3, vm.model.timeEntries.size)
+
+        undo()
+        assertEquals("Reading", toggl.running.single().description)
+        assertEquals(running.startTime, toggl.running.single().startTime)
+        assertEquals(2, toggl.entries.size)
+        assertEquals(toggl.entries.keys, vm.model.timeEntries.map { it.id }.toSet())
+    }
+
+    @Test
+    fun aFailedSwitchKeepsWhatWasToBeStarted() {
+        val running = startFromLastStop()
+        toggl.failure = { if (it.startsWith("POST")) Failure.REFUSE else null }
+        vm.switchTo(preset, now.minusSeconds(300))
+        waitUntilIdle()
+        assertEquals(now.minusSeconds(300), toggl.entries[running.id]?.endTime)
+        assertTrue(vm.canReopenFailedEdit)
+        vm.reopenFailedEdit()
+        assertEquals("Meeting", vm.model.currentlyEditedEntry.description)
+        assertEquals(now.minusSeconds(300), vm.model.currentlyEditedEntry.startTime)
+    }
+
+    @Test
+    fun changesWhatTheRunningEntryIsFor() {
+        val running = startFromLastStop()
+        vm.changeRunningEntryTo(preset)
+        waitUntilIdle()
+        val changed = toggl.running.single()
+        assertEquals(running.id, changed.id)
+        assertEquals(running.startTime, changed.startTime)
+        assertEquals(preset, Preset(changed).copy(workspaceId = null))
+
+        undo()
+        assertEquals(Preset(running), Preset(toggl.running.single()))
+    }
+
+    @Test
+    fun undoesStopping() {
+        val running = startFromLastStop()
+        vm.stopEntry(vm.model.currentEntry!!)
+        waitUntilIdle()
+        assertTrue(toggl.running.isEmpty())
+
+        undo()
+        assertEquals(running.startTime, toggl.running.single().startTime)
+        assertEquals(2, toggl.entries.size)
+    }
+
+    @Test
+    fun undoesDeletingFromTheEditPage() {
+        vm.startEditing(finished)
+        vm.deleteEditedEntry()
+        waitUntilIdle()
+        assertTrue(vm.isEditFinished)
+        assertTrue(toggl.entries.isEmpty())
+
+        vm.stopEditing()
+        undo()
+        val restored = toggl.entries.values.single()
+        assertEquals(finished.copy(id = null, lastUpdated = null), restored.copy(id = null, lastUpdated = null))
+    }
+
+    @Test
+    fun fillingInWhileSomethingRunsIsForTheBreakBeforeIt() {
+        vm.requestStart(Preset("Reading"))
+        waitUntilIdle()
+        val filledIn = vm.newEntry(preset)
+        assertEquals(finished.endTime, filledIn.startTime)
+        assertEquals(toggl.running.single().startTime, filledIn.endTime)
+    }
+
+    @Test
+    fun presetsAreKeptAfterLoggingOut() {
+        val others = listOf(Preset("One"), Preset("Two"))
+        (others + preset).forEach { vm.addPreset(it) }
+        vm.addPreset(preset.copy(tagNames = emptyList()))
+        assertEquals(others + preset, vm.presets.toList())
+
+        vm.movePreset(2, 0)
+        vm.removePreset(others[0], offerUndo = true)
+        assertEquals(listOf(preset, others[1]), vm.presets.toList())
+        vm.message!!.actions.single().run()
+        val expected = listOf(preset) + others
+        assertEquals(expected, vm.presets.toList())
+
+        vm.logout()
+        assertTrue(vm.presets.isEmpty())
+        vm.preferences.saveCredentials("token", 1)
+        assertEquals(expected, vm.preferences.getPresets(1))
+        assertTrue(vm.preferences.getPresets(2).isEmpty())
     }
 }

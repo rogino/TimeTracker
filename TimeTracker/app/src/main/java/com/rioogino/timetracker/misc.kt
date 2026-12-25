@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 
 /// Log.d(A, "some message")
 val TAG = "GodModel"
@@ -62,6 +63,16 @@ fun durationFormatter(duration: Duration, numComponents: Int = 2): String {
         out = "Zero"
     }
     return out
+}
+
+/// Hours and minutes, or seconds if it's under a minute
+fun shortDuration(duration: Duration): String {
+    val minutes = duration.toMinutes()
+    return when {
+        minutes >= 60 -> "${minutes / 60}h ${"%02d".format(Locale.ROOT, minutes % 60)}m"
+        minutes > 0 -> "${minutes}m"
+        else -> "${duration.seconds.coerceAtLeast(0)}s"
+    }
 }
 
 fun PaddingValues(horizontal: Dp = 0.dp, top: Dp = 0.dp, bottom: Dp = 0.dp): PaddingValues =

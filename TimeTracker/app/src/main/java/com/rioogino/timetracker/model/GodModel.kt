@@ -139,7 +139,16 @@ class GodModel(
         val others = timeEntries.filter { it.id != editedEntryId }
         if (edited != null && others.any { it.startTime > edited.startTime }) return null
 
-        return others.mapNotNull { it.endTime }.maxOrNull()?.takeIf { it > Instant.now().minusDays(1) }
+        val now = Instant.now()
+        return others.mapNotNull { it.endTime }.filter { it <= now }.maxOrNull()?.takeIf { it > now.minusDays(1) }
+    }
+
+    /// The time between the running entry and the one before it, or null if they're over a day apart.
+    /// Its start and end are the same if there was no break
+    fun gapBeforeCurrentEntry(): Pair<Instant, Instant>? {
+        val end = currentEntry?.startTime ?: return null
+        val start = timeEntries.mapNotNull { it.endTime }.filter { it <= end }.maxOrNull() ?: return null
+        return if (start > end.minusDays(1)) start to end else null
     }
 
     fun setTags(tags: Collection<String>) {

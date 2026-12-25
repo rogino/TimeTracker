@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +52,8 @@ fun CurrentEntryBar(
     zoneId: ZoneId,
     onClick: () -> Unit,
     stop: () -> Unit,
-    enabled: Boolean = true,
+    /// While a change to it is being saved
+    isUpdating: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -65,16 +69,17 @@ fun CurrentEntryBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled, onClickLabel = stringResource(R.string.edit_time_entry), onClick = onClick)
+                .clickable(enabled = !isUpdating, onClickLabel = stringResource(R.string.edit_time_entry), onClick = onClick)
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .heightIn(min = BOTTOM_BAR_HEIGHT)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 val isEmpty = entry.description.isBlank()
                 Text(
-                    text = if (isEmpty) stringResource(R.string.no_description) else entry.description,
+                    text = if (isEmpty) project?.name ?: stringResource(R.string.no_description) else entry.description,
                     style = MaterialTheme.typography.titleMedium,
                     fontStyle = if (isEmpty) FontStyle.Italic else FontStyle.Normal,
                     maxLines = 2,
@@ -106,8 +111,9 @@ fun CurrentEntryBar(
                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1
             )
-            FilledIconButton(onClick = stop, enabled = enabled) {
-                Icon(painterResource(R.drawable.ic_stop), stringResource(R.string.stop_time_entry))
+            FilledIconButton(onClick = stop, enabled = !isUpdating, modifier = Modifier.size(56.dp)) {
+                if (isUpdating) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                else Icon(painterResource(R.drawable.ic_stop), stringResource(R.string.stop_time_entry))
             }
         }
     }

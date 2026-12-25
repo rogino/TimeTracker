@@ -27,13 +27,20 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.rioogino.timetracker.components.EditEntryPage
 import com.rioogino.timetracker.components.LoginView
+import com.rioogino.timetracker.components.PresetsPage
+import com.rioogino.timetracker.components.SwitchEntrySheet
 import com.rioogino.timetracker.components.TimeEntryListPage
 import com.rioogino.timetracker.components.UndeletedOriginalDialog
+import com.rioogino.timetracker.components.presetName
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.TimeEntry
+import com.rioogino.timetracker.model.TogglJson
+import com.rioogino.timetracker.model.suggestPresets
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.time.Instant
+import java.time.ZoneId
 
 // https://developer.android.com/studio/write/java8-support-table
 
@@ -45,6 +52,7 @@ class PreferenceWrapper(private val preferences: SharedPreferences) {
     private val API_KEY = "API_KEY"
     private val WORKSPACE_ID = "WORKSPACE_ID"
     private val THEME = "COLOR_THEME"
+    private val PRESETS = "PRESETS"
 
     fun initApiRequest(apiRequest: ApiRequest) {
         val key = preferences.getString(API_KEY, null)
@@ -85,6 +93,15 @@ class PreferenceWrapper(private val preferences: SharedPreferences) {
             putInt(WORKSPACE_ID, workspaceId)
             apply()
         }
+    }
+
+    /// Presets refer to projects, so each workspace has its own. They are kept when logging out,
+    /// as that is also how to use a new API token
+    fun getPresets(workspaceId: Int): List<Preset> =
+        preferences.getString("${PRESETS}_$workspaceId", null)?.let(TogglJson::parsePresets).orEmpty()
+
+    fun setPresets(workspaceId: Int, presets: List<Preset>) {
+        preferences.edit().putString("${PRESETS}_$workspaceId", TogglJson.presetsToJson(presets)).apply()
     }
 
     fun clearCredentials() {
@@ -207,20 +224,42 @@ class MainActivity : ComponentActivity() {
                                     keep = vm::keepUndeletedOriginal
                                 )
                             }
+                            val switchingTo = vm.switchingTo
+                            val running = vm.model.currentEntry
+                            if (switchingTo != null && running != null) {
+                                SwitchEntrySheet(
+                                    running = running,
+                                    runningName = presetName(Preset(running), vm.model.projects),
+                                    newName = presetName(switchingTo, vm.model.projects),
+                                    now = now,
+                                    zoneId = ZoneId.systemDefault(),
+                                    switchAt = { vm.switchTo(switchingTo, it) },
+                                    changeRunning = { vm.changeRunningEntryTo(switchingTo) },
+                                    cancel = vm::cancelSwitching
+                                )
+                            }
+                            // It may have been stopped elsewhere
+                            LaunchedEffect(running == null) { if (running == null) vm.cancelSwitching() }
                             TimeEntryListPage(
                                 model = vm.model,
+                                presets = vm.presets,
                                 now = now,
                                 isRestoringCache = vm.isRestoringCache,
                                 isRefreshing = vm.isRefreshing,
                                 isUpdatingEntry = vm.isUpdatingEntry,
+                                startingEntry = vm.startingEntry,
                                 isLoadingOlder = vm.isLoadingOlder,
                                 canLoadOlder = vm.canLoadOlder,
                                 loadingOlderFailed = vm.loadingOlderFailed,
+                                message = vm.message,
+                                dismissMessage = vm::dismissMessage,
                                 refresh = { vm.refresh(includeProjects = true) },
                                 loadOlder = vm::loadOlder,
                                 editEntry = ::edit,
                                 stopEntry = vm::stopEntry,
-                                continueEntry = vm::continueEntry,
+                                start = vm::requestStart,
+                                fillIn = { preset, fromLastStop -> edit(vm.newEntry(preset, fromLastStop)) },
+                                arrangePresets = { navController.navigate("presets") { launchSingleTop = true } },
                                 logout = {
                                     vm.logout()
                                     navController.navigate("login") {
@@ -240,14 +279,33 @@ class MainActivity : ComponentActivity() {
                             }
                             EditEntryPage(
                                 model = vm.model,
+                                presets = vm.presets,
                                 now = now,
                                 isSaving = vm.isSaving,
                                 save = vm::saveEditedEntry,
                                 stopEntry = vm::stopEditedEntry,
-                                continueEntry = vm::continueEditedEntry,
+                                startAgain = {
+                                    val preset = Preset(vm.model.currentlyEditedEntry.toTimeEntry())
+                                    closeEditPage()
+                                    vm.requestStart(preset)
+                                },
                                 deleteEntry = vm::deleteEditedEntry,
-                                goBack = ::closeEditPage,
-                                contentPadding = recommendedPadding
+                                addPreset = { vm.addPreset(it) },
+                                removePreset = { vm.removePreset(it) },
+                                goBack = ::closeEditPage
+                            )
+                        }
+                        composable("presets") {
+                            PresetsPage(
+                                presets = vm.presets,
+                                suggestions = suggestPresets(vm.model.timeEntries, vm.presets),
+                                projects = vm.model.projects,
+                                message = vm.message,
+                                dismissMessage = vm::dismissMessage,
+                                add = { vm.addPreset(it) },
+                                remove = { vm.removePreset(it, offerUndo = true) },
+                                move = vm::movePreset,
+                                goBack = { navController.popBackStack("entries", inclusive = false) }
                             )
                         }
                     }

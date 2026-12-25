@@ -57,9 +57,6 @@ data class TimeEntry(
     fun toObservable() = TimeEntryObservable(this)
 }
 
-/// If an entry stopped within the last hour. Continuing one also counts the time since it stopped
-fun stoppedRecently(endTime: Instant?): Boolean = endTime != null && endTime > Instant.now().minusSeconds(60 * 60)
-
 /// An entry that is being edited. `source` also has the properties that can't be edited
 class TimeEntryObservable(private val source: TimeEntry = TimeEntry()) {
     val id: Long? get() = source.id
