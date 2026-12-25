@@ -28,6 +28,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
@@ -51,7 +52,7 @@ fun TimeEntryListItem(
 ) {
     val project = projects[timeEntry.projectId]
     val isUnnamed = timeEntry.description.isBlank()
-    val name = if (isUnnamed) stringResource(R.string.no_description) else timeEntry.description
+    val title = Preset(timeEntry).title(projects)
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     var isMenuOpen by remember { mutableStateOf(false) }
 
@@ -72,10 +73,10 @@ fun TimeEntryListItem(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    text = name,
+                    text = title ?: stringResource(R.string.no_description),
                     style = MaterialTheme.typography.bodyLarge,
                     fontStyle = if (isUnnamed) FontStyle.Italic else FontStyle.Normal,
-                    color = if (isUnnamed) secondaryColor else MaterialTheme.colorScheme.onSurface,
+                    color = if (title == null) secondaryColor.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -86,9 +87,9 @@ fun TimeEntryListItem(
                     // Space that one weighted text doesn't need isn't given to the other,
                     // so give the project more than half if the tags are short
                     val projectName = project?.nameAmong(projects).orEmpty()
-                    val tags = timeEntry.tagNames.orEmpty().joinToString()
-                    if (project != null) {
-                        ColoredDot(color = project.colorCompose, size = 10.dp)
+                    val tags = if (isUnnamed) "" else timeEntry.tagNames.orEmpty().joinToString()
+                    if (project != null) ColoredDot(color = project.colorCompose, size = 10.dp)
+                    if (project != null && projectName != title) {
                         Text(
                             text = projectName,
                             style = MaterialTheme.typography.bodySmall,

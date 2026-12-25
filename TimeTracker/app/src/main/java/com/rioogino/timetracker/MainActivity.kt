@@ -233,6 +233,7 @@ class MainActivity : ComponentActivity() {
                             vm.undeletedOriginal?.let {
                                 UndeletedOriginalDialog(
                                     original = it,
+                                    name = vm.nameOf(Preset(it)),
                                     delete = vm::deleteUndeletedOriginal,
                                     keep = vm::keepUndeletedOriginal
                                 )

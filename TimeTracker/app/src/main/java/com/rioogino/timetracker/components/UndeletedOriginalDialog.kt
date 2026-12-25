@@ -17,9 +17,8 @@ import java.time.ZoneId
 /// Continuing an entry replaces it with a running copy. Shown if the original still exists,
 /// as the same time would be counted twice
 @Composable
-fun UndeletedOriginalDialog(original: TimeEntry, delete: () -> Unit, keep: () -> Unit) {
+fun UndeletedOriginalDialog(original: TimeEntry, name: String, delete: () -> Unit, keep: () -> Unit) {
     val timeFormatter = systemTimeFormatter(LocalContext.current, ZoneId.systemDefault())
-    val name = original.description.ifBlank { stringResource(R.string.no_description) }
     val times = listOfNotNull(original.startTime, original.endTime).joinToString(" - ", transform = timeFormatter::format)
 
     AlertDialog(

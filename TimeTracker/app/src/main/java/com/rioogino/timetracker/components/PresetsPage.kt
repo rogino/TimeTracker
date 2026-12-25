@@ -214,13 +214,15 @@ private fun PresetDescription(preset: Preset, projects: Map<Long, Project>, modi
     ) {
         ColoredDot(project = project)
         Column {
+            val title = presetName(preset, projects)
             Text(
-                text = presetName(preset, projects),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val details = listOfNotNull(project?.nameAmong(projects)) + preset.tagNames
+            val details = listOf(project?.nameAmong(projects).orEmpty(), preset.tagNames.joinToString())
+                .filter { it.isNotEmpty() && it != title }
             if (details.isNotEmpty()) {
                 Text(
                     text = details.joinToString(),

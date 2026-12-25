@@ -35,6 +35,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.durationFormatter
+import com.rioogino.timetracker.model.Preset
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.mockModel
@@ -78,26 +79,29 @@ fun CurrentEntryBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                val isEmpty = entry.description.isBlank()
+                val title = Preset(entry).title(projects)
                 Text(
-                    text = if (isEmpty) project?.name ?: stringResource(R.string.no_description) else entry.description,
+                    text = title ?: stringResource(R.string.no_description),
                     style = MaterialTheme.typography.titleMedium,
-                    fontStyle = if (isEmpty) FontStyle.Italic else FontStyle.Normal,
+                    fontStyle = if (entry.description.isBlank()) FontStyle.Italic else FontStyle.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (project != null) {
                         ColoredDot(color = project.colorCompose, modifier = Modifier.padding(end = 4.dp))
-                        Text(
-                            text = project.nameAmong(projects),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .padding(end = 8.dp)
-                        )
+                        val projectName = project.nameAmong(projects)
+                        if (projectName != title) {
+                            Text(
+                                text = projectName,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .padding(end = 8.dp)
+                            )
+                        }
                     }
                     Text(
                         text = stringResource(R.string.time_entry_started_time, timeFormatter.format(entry.startTime)),

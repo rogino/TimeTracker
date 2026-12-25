@@ -47,7 +47,7 @@ val BOTTOM_BAR_HEIGHT = 72.dp
 
 @Composable
 fun presetName(preset: Preset, projects: Map<Long, Project>): String =
-    preset.description.ifBlank { projects[preset.projectId]?.name ?: stringResource(R.string.no_description) }
+    preset.title(projects) ?: stringResource(R.string.no_description)
 
 /// The presets, in one row that scrolls. A long press opens the preset as a new entry without starting it
 @Composable

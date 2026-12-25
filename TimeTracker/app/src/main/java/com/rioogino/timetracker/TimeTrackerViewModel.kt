@@ -501,9 +501,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
 
     private fun nameOf(entry: TimeEntry) = nameOf(Preset(entry))
 
-    fun nameOf(preset: Preset): String = preset.description.ifBlank {
-        model.projects[preset.projectId]?.nameAmong(model.projects) ?: text(R.string.no_description)
-    }
+    fun nameOf(preset: Preset): String = preset.title(model.projects) ?: text(R.string.no_description)
 
     private fun timeText(time: Instant) = recentTimeText(getApplication(), time, ZoneId.systemDefault())
 

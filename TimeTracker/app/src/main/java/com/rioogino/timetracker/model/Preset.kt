@@ -31,17 +31,24 @@ data class Preset(
         taskId = taskId
     )
 
-    /// If it's for the same thing, even if details such as the tags are different
-    fun matches(other: Preset) = description == other.description && projectId == other.projectId
+    /// Tags are what it's for if there is no description, and otherwise only a detail
+    val subject get() = Triple(description, projectId, if (description.isEmpty()) tagNames else null)
+
+    /// If it's for the same thing, even if details are different
+    fun matches(other: Preset) = subject == other.subject
+
+    /// The description, or otherwise its tags or project. Null if it has none of these
+    fun title(projects: Map<Long, Project>): String? =
+        description.ifBlank { tagNames.joinToString() }.ifBlank { projects[projectId]?.nameAmong(projects) }
 }
 
 /// What `entries` are most often for, except for what is already in `presets`.
 /// The entries must be sorted by most recent first
 fun suggestPresets(entries: List<TimeEntry>, presets: List<Preset>, count: Int = 5): List<Preset> =
-    entries.filter { it.description.isNotBlank() }
-        .map(::Preset)
+    entries.map(::Preset)
+        .filter { it.description.isNotEmpty() || it.tagNames.isNotEmpty() }
         .filter { entry -> presets.none { it.matches(entry) } }
-        .groupBy { it.description to it.projectId }.values
+        .groupBy { it.subject }.values
         .filter { it.size > 1 }
         .sortedByDescending { it.size }
         .take(count)
