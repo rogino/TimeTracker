@@ -3,6 +3,7 @@ package com.rioogino.timetracker.components
 import android.content.res.Configuration
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -129,6 +131,8 @@ fun EditEntryPage(
     }
 
     Scaffold(
+        // Close the keyboard when tapping anywhere that doesn't do something else
+        modifier = Modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
         topBar = {
             TopAppBar(
                 title = {
@@ -338,6 +342,7 @@ private fun <T> Choices(
     canSelectSeveral: Boolean = false
 ) {
     if (all.isEmpty()) return
+    val focusManager = LocalFocusManager.current
     // Those selected from the menu are moved to the start, where they can be seen
     var moved by remember(all) { mutableStateOf(emptyList<T>()) }
     val ordered = (moved + all).distinct()
@@ -363,7 +368,10 @@ private fun <T> Choices(
                                 project = project(item),
                                 selected = isSelected(item),
                                 enabled = isEnabled,
-                                onClick = { toggle(item) }
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    toggle(item)
+                                }
                             )
                         }
                     }
@@ -422,11 +430,15 @@ private fun <T> ChoicesMenu(
     hidesSelected: Boolean,
     isEnabled: Boolean
 ) {
+    val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
     var isOpen by remember { mutableStateOf(false) }
     Box {
         FilledIconButton(
-            onClick = { isOpen = true },
+            onClick = {
+                focusManager.clearFocus()
+                isOpen = true
+            },
             enabled = isEnabled,
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = if (hidesSelected) colors.primaryContainer else colors.surfaceContainerHigh,
