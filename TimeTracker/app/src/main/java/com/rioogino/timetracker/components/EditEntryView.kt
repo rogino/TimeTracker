@@ -111,21 +111,16 @@ fun EditEntryPage(
                 apiRequest.newTimeEntry(payload)
             } else {
                 if (model.currentlyEditedEntrySaveState?.endTime != null && payload.endTime == null) {
-                    val res =
-                        apiRequest.updateTimeEntryByDeletingAndCreatingBecauseTogglV9ApiSucks(
-                            payload
-                        )
-                    model.deleteEntry(payload.id!!)
+                    val res = apiRequest.newTimeEntry(payload.copy(id = null))
+                    apiRequest.deleteEntry(payload)
+                    model.deleteEntry(payload.id)
                     res
                 } else {
-                    apiRequest.updateTimeEntry(payload)
+                    apiRequest.updateTimeEntry(payload, model.currentlyEditedEntrySaveState)
                 }
             }
-            response?.let {
-                entry.copyPropertiesFromEntry(response)
-                model.currentlyEditedEntrySaveState = response
-            }
-            model.addOrUpdate(entry.toTimeEntry()!!)
+            model.currentlyEditedEntrySaveState = response
+            model.addOrUpdate(response)
             withContext(Dispatchers.Main) {
                 goBack()
             }
@@ -184,7 +179,7 @@ fun EditEntryPage(
                 vm.isSaving = true
                 focusManager.clearFocus()
                 makeRequestsShowingToastOnError(coroutineScope, context, { vm.isSaving = false }, {
-                    apiRequest.deleteEntry(id, entry.workspaceId)
+                    apiRequest.deleteEntry(entry.toTimeEntry()!!)
                     model.deleteEntry(id)
                     withContext(Dispatchers.Main) {
                         goBack()

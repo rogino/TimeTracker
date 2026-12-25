@@ -35,7 +35,7 @@
     <string name="edit_time_entry">入力編集</string>
     <string name="icon">アイコン</string>
     <string name="api_error_server_connection_failed">サーバーに接続できていません。インターネット接続を確認してください。</string>
-    <string name="api_error_no_body">内容なし</string>
+    <string name="api_error_connection_lost">Togglとの接続が切れました。もう一度お試しください。</string>
     <string name="api_error_rate_limit">Toggl APIレート制限中 時間を空けてもう一度お試しください。</string>
     <string name="api_error_invalid_credentials">クレデンシャル無効</string>
     <string name="api_error_not_authorized">アクセス権なし</string>

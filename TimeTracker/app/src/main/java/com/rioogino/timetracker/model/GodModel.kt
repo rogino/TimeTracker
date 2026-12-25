@@ -26,6 +26,8 @@ fun getTagsFromEntries(entries: Collection<TimeEntry>): List<String> {
     return tags.toList().sorted()
 }
 
+data class Quota(val remaining: Int, val resetTimestamp: Instant?)
+
 class GodModel(
     projects: Map<Long, Project>,
     timeEntries: List<TimeEntry>,
@@ -40,12 +42,11 @@ class GodModel(
 
     var lastUpdated by mutableStateOf<Instant?>(null)
 
-    // --- API Quota State ---
-    var apiQuotaRemaining by mutableStateOf<Int?>(null)
-        private set
-    var apiQuotaResetTimestamp by mutableStateOf<Instant?>(null) // Changed from apiQuotaResetsInSecs (Long?) to Instant?
-        private set
-    // --- End API Quota State ---
+    private var personalQuota by mutableStateOf<Quota?>(null)
+    private var workspaceQuota by mutableStateOf<Quota?>(null)
+
+    /// The quota which will run out first
+    val tightestQuota: Quota? get() = listOfNotNull(personalQuota, workspaceQuota).minByOrNull { it.remaining }
 
     init {
         this.projects.putAll(projects)
@@ -59,10 +60,9 @@ class GodModel(
         }
     }
 
-    override fun onQuotaUpdated(remaining: Int?, resetTimestamp: Instant?) { // Signature updated
-        apiQuotaRemaining = remaining
-        apiQuotaResetTimestamp = resetTimestamp // Assignment updated
-        Log.d(TAG, "GodModel Quota Updated: Remaining=$apiQuotaRemaining, ResetTimestamp=$apiQuotaResetTimestamp")
+    override fun onQuotaUpdated(isPersonal: Boolean, remaining: Int, resetTimestamp: Instant?) {
+        val quota = Quota(remaining, resetTimestamp)
+        if (isPersonal) personalQuota = quota else workspaceQuota = quota
     }
 
     val currentEntry: TimeEntry?

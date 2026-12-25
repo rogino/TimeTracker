@@ -248,7 +248,7 @@ fun TimeEntryListPage(
             localContext, // Use localContext for toast
             { currentlyUpdatingEntry = false },
             {
-                apiRequest?.updateTimeEntry(entry.copy(endTime = Instant.now()))
+                apiRequest?.stopTimeEntry(entry)
                     ?.let {
                         model.addOrUpdate(it)
                     }
@@ -263,9 +263,8 @@ fun TimeEntryListPage(
             localContext, // Use localContext for toast
             { currentlyUpdatingEntry = false },
             {
-                apiRequest?.updateTimeEntryByDeletingAndCreatingBecauseTogglV9ApiSucks(
-                    entry.copy(endTime = null)
-                )?.let {
+                apiRequest?.newTimeEntry(entry.copy(id = null, endTime = null))?.let {
+                    apiRequest.deleteEntry(entry)
                     model.deleteEntry(entry.id!!)
                     model.addOrUpdate(it)
                 }
@@ -306,8 +305,8 @@ fun TimeEntryListPage(
                             )
                         }
                         Divider()
-                        val remaining = model.apiQuotaRemaining
-                        val resetTimestamp = model.apiQuotaResetTimestamp
+                        val remaining = model.tightestQuota?.remaining
+                        val resetTimestamp = model.tightestQuota?.resetTimestamp
 
                         DropdownMenuItem(
                             text = {
@@ -678,7 +677,7 @@ fun TimeEntryListView_Preview_Dark() {
 fun TimeEntryListPage_Preview_Light() {
     AppTheme(useDarkTheme = false) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            mockModel.onQuotaUpdated(25, Instant.now().plusSeconds(3500L)) 
+            mockModel.onQuotaUpdated(true, 25, Instant.now().plusSeconds(3500L)) 
             TimeEntryListPage(
                 model = mockModel,
                 apiRequest = ApiRequest(),
@@ -696,7 +695,7 @@ fun TimeEntryListPage_Preview_Light() {
 fun TimeEntryListPage_Preview_Dark() {
     AppTheme(useDarkTheme = true) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            mockModel.onQuotaUpdated(5, Instant.now().plusSeconds(120L))
+            mockModel.onQuotaUpdated(true, 5, Instant.now().plusSeconds(120L))
             TimeEntryListPage(
                 model = mockModel,
                 apiRequest = ApiRequest(),

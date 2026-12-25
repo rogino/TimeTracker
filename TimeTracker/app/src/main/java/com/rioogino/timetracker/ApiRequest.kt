@@ -2,37 +2,45 @@ package com.rioogino.timetracker
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.StringRes
 import com.rioogino.timetracker.model.Me
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
 import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.TogglTag
+import com.rioogino.timetracker.model.toWholeSeconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Credentials
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Request.Builder
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.net.ConnectException
 import java.net.UnknownHostException
+import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-// --- Listener interface for Quota Updates ---
 interface QuotaUpdateListener {
-    fun onQuotaUpdated(remaining: Int?, resetTimestamp: Instant?) // Changed resetsInSecs to resetTimestamp
+    /// Toggl counts requests about the user (`/me`) separately from requests about a workspace
+    fun onQuotaUpdated(isPersonal: Boolean, remaining: Int, resetTimestamp: Instant?)
 }
 
-class TogglApiException(message: String) : Exception(message)
+open class TogglApiException(message: String, val code: Int? = null) : Exception(message)
+
+/// The connection failed part-way through, so Toggl may or may not have carried out the request
+class ConnectionLostException(message: String) : TogglApiException(message)
 
 class BasicAuthInterceptor(user: String, password: String) :
     Interceptor {
@@ -51,299 +59,199 @@ class BasicAuthInterceptor(user: String, password: String) :
     }
 }
 
-class ApiRequest {
-    val domain: String = "https://api.track.toggl.com"
-    val rootPath: String = "api/v9"
-
+class ApiRequest(private val baseUrl: HttpUrl = TOGGL_API_URL.toHttpUrl()) {
     val authenticated: Boolean get() = apiKey != null
 
     var apiKey: String? = null
         set(value) {
             field = value
-            client = if (value == null) null else {
-                buildClientWithAuthenticator(value)
-            }
+            client = value?.let { buildClient(it, "api_token") }
         }
 
-    val workspaceId: Int? get() = currentWorkspaceId ?: defaultWorkspaceId
-    var currentWorkspaceId: Int? = null
     var defaultWorkspaceId: Int? = null
 
-    var client: OkHttpClient? = null
+    private var client: OkHttpClient? = null
     var quotaListener: QuotaUpdateListener? = null
 
     var context: Context? = null
 
-    private fun buildClientWithAuthenticator(apiKey: String): OkHttpClient {
+    private fun buildClient(user: String, password: String): OkHttpClient {
         return OkHttpClient.Builder()
-            .addInterceptor(BasicAuthInterceptor(apiKey, "api_token"))
+            .addInterceptor(BasicAuthInterceptor(user, password))
+            .callTimeout(Duration.ofSeconds(30))
             .build()
     }
-
-    val buildUrl: HttpUrl.Builder
-        get() = HttpUrl.Builder()
-            .scheme("https")
-            .host(domain.removePrefix("https://"))
-            .addPathSegments(rootPath)
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun getTags(): List<TogglTag>? {
-        Log.d(TAG, "Get tags for user")
-        get("${domain}/${rootPath}/me/tags", client!!)?.let {
-            val tags = TogglJson.parseTags(it)
-            Log.d(TAG, "Get ${tags?.count()} tags projects for user")
-            return tags
-        }
-        return null
-    }
-
-    suspend fun getStringTags(): List<String>? {
-        return getTags()?.filter { it.workspaceId == workspaceId!! }?.map { it.name }
-    }
-
-    suspend fun getProjects(): List<Project>? {
-        Log.d(TAG, "Get projects for workspace $workspaceId")
-        get("${domain}/${rootPath}/workspaces/${workspaceId}/projects", client!!)?.let {
-            val projects = TogglJson.parseProjects(it)
-            Log.d(TAG, "Get ${projects?.count()} projects from workspace $workspaceId")
-            return projects
-        }
-        return null
-    }
-
-    suspend fun getCurrentTimeEntry(): TimeEntry? {
-        Log.d(TAG, "Get current time entry")
-        get("${domain}/${rootPath}/me/time_entries/current", client!!)?.let {
-            if (it != "null") {
-                val entry = TogglJson.parseEntry(it)
-                Log.d(TAG, "Get current time entry(id = ${entry?.id})")
-                return entry
-            }
-        }
-        return null
-    }
-
-    suspend fun updateTimeEntryByDeletingAndCreatingBecauseTogglV9ApiSucks(entry: TimeEntry): TimeEntry? {
-        val response = newTimeEntry(entry = entry.copy(id = null))
-        if (entry.id != null) {
-            deleteEntry(entry)
-        }
-        return response
-    }
-
-    suspend fun updateTimeEntry(entry: TimeEntry): TimeEntry? {
-        var url = buildUrl
-            .addPathSegments("workspaces/${workspaceId}/time_entries/${entry.id}")
-            .build()
-        Log.d(TAG, "Update time entry(id=${entry.id})")
-        post(url, TogglJson.createPayload(entry, workspaceId!!).toRequestBody(jsonType), put = true, client!!)?.let {
-            Log.d(TAG, it)
-            val updatedEntry = TogglJson.parseEntry(it)
-            Log.d(TAG, "Time entry(id=${updatedEntry?.id}) updated")
-            return updatedEntry
-        }
-        return null
-    }
-
-    suspend fun newTimeEntry(entry: TimeEntry): TimeEntry? {
-        val entryWorkspaceId = entry.workspaceId ?: workspaceId!!
-        var url = buildUrl
-            .addPathSegments("workspaces/${entryWorkspaceId}/time_entries")
-            .build()
-        Log.d(TAG, "Create time entry in workspace $entryWorkspaceId")
-        post(url, TogglJson.createPayload(entry, entryWorkspaceId).toRequestBody(jsonType), put = false, client!!)?.let {
-            val createdEntry = TogglJson.parseEntry(it)
-            Log.d(TAG, "Time entry(id = ${createdEntry?.id}) created")
-            return createdEntry
-        }
-        return null
-    }
-
     suspend fun authenticate(email: String, password: String): Me? {
-        val tempClient = OkHttpClient.Builder()
-            .addInterceptor(BasicAuthInterceptor(email, password))
-            .build()
+        Log.d(TAG, "Authenticate user")
+        val body = execute(Request.Builder().url(url("me")).build(), buildClient(email, password))
+        return TogglJson.parseMe(body)?.also {
+            apiKey = it.apiToken
+            defaultWorkspaceId = it.defaultWorkspaceId
+        }
+    }
 
-        var url = buildUrl
-            .addPathSegments("me")
-            .build()
+    fun clearCredentials() {
+        apiKey = null
+        defaultWorkspaceId = null
+    }
 
-        Log.d(TAG, "Authenticate user with email=$email")
+    suspend fun getStringTags(): List<String> {
+        val body = get(url("me/tags"))
+        return withContext(Dispatchers.Default) { TogglJson.parseTags(body) }
+            .filter { it.workspaceId == defaultWorkspaceId }
+            .map(TogglTag::name)
+    }
+
+    suspend fun getProjects(): List<Project> {
+        val body = get(url("workspaces/${workspaceOf(null)}/projects"))
+        return withContext(Dispatchers.Default) { TogglJson.parseProjects(body) }
+    }
+
+    /// Get entries which started from `startDate` until just before `endDate`
+    suspend fun getTimeEntries(startDate: Instant, endDate: Instant): List<TimeEntry> {
+        val url = url("me/time_entries").newBuilder()
+            .addQueryParameter("start_date", startDate.toWholeSeconds().toString())
+            .addQueryParameter("end_date", endDate.toWholeSeconds().toString())
+            .build()
+        val body = get(url)
+        return withContext(Dispatchers.Default) { TogglJson.parseEntries(body) }
+            .also { Log.d(TAG, "Retrieved ${it.count()} entries") }
+    }
+
+    private suspend fun getTimeEntry(id: Long): TimeEntry = readEntry(get(url("me/time_entries/$id")))
+
+    /// Find an entry that was created by a request whose response was lost
+    suspend fun findCreatedEntry(entry: TimeEntry): TimeEntry? {
+        val start = entry.startTime.toWholeSeconds()
+        return getTimeEntries(start.minusSeconds(1), start.plusSeconds(2))
+            .find { it.startTime == start && it.description == entry.description }
+    }
+
+    suspend fun newTimeEntry(entry: TimeEntry): TimeEntry {
+        val workspaceId = workspaceOf(entry)
+        return readEntry(
+            send("POST", url("workspaces/$workspaceId/time_entries"), TogglJson.createPayload(entry, workspaceId))
+        )
+    }
+
+    /// Send the differences between `entry` and `original`. If `original` is null, sends everything.
+    /// Toggl can't turn a finished entry back into a running one
+    suspend fun updateTimeEntry(entry: TimeEntry, original: TimeEntry?): TimeEntry {
+        val payload = TogglJson.updatePayload(entry, original) ?: return entry
+        return readEntry(send("PUT", entryUrl(entry), payload))
+    }
+
+    /// Stop a running entry. If it was already stopped elsewhere, its stop time is kept
+    suspend fun stopTimeEntry(entry: TimeEntry): TimeEntry {
+        return try {
+            readEntry(send("PATCH", entryUrl(entry, "/stop"), ""))
+        } catch (err: TogglApiException) {
+            if (err.code != 409) throw err
+            getTimeEntry(entry.id!!)
+        }
+    }
+
+    suspend fun deleteEntry(entry: TimeEntry) {
         try {
-            get(url, tempClient)?.let { body ->
-                return TogglJson.parseMe(body)?.also {
-                    this.apiKey = it.apiToken
-                    this.defaultWorkspaceId = it.defaultWorkspaceId
-                    Log.d(TAG, "User authenticated, set workspace to ${it.defaultWorkspaceId}")
-                }
-            }
-        } catch (e: TogglApiException) {
-            Log.e(TAG, "Authentication failed: ${e.message}")
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Generic error during authentication: ${e.message}", e)
-            throw TogglApiException(context?.getString(R.string.api_error_authentication_failed) ?: "Authentication failed.")
+            send("DELETE", entryUrl(entry), null)
+        } catch (err: TogglApiException) {
+            // Already deleted elsewhere
+            if (err.code != 404 && err.code != 410) throw err
         }
-        return null
     }
 
-    suspend fun deleteEntry(id: Long, workspaceId: Int?) {
-        var url = buildUrl.addPathSegments(
-            "workspaces/${workspaceId ?: this.workspaceId}/time_entries/${id}"
-        ).build()
-        Log.d(TAG, "Delete time entry(id = $id) from workspace ${workspaceId ?: this.workspaceId}")
-        delete(url, client!!)
+    private fun readEntry(body: String): TimeEntry =
+        TogglJson.parseEntry(body) ?: throw TogglApiException(message(R.string.error_json_not_parsed))
+
+    private fun workspaceOf(entry: TimeEntry?): Int = entry?.workspaceId ?: defaultWorkspaceId
+        ?: throw TogglApiException(message(R.string.api_error_not_authorized))
+
+    private fun url(path: String): HttpUrl = baseUrl.newBuilder().addPathSegments(path).build()
+
+    private fun entryUrl(entry: TimeEntry, suffix: String = ""): HttpUrl =
+        url("workspaces/${workspaceOf(entry)}/time_entries/${entry.id!!}$suffix")
+
+    private suspend fun get(url: HttpUrl): String = send("GET", url, null)
+
+    private suspend fun send(method: String, url: HttpUrl, json: String?): String {
+        val client = client ?: throw TogglApiException(message(R.string.api_error_not_authorized))
+        val body: RequestBody? = json?.toRequestBody(jsonType)
+        return execute(Request.Builder().url(url).method(method, body).build(), client)
     }
 
-    suspend fun deleteEntry(entry: TimeEntry): Boolean {
-        if (entry.id == null) return false
-        deleteEntry(entry.id!!, entry.workspaceId)
-        return true
-    }
-
-    suspend fun getTimeEntries(
-        startDate: Instant? = null,
-        endDate: Instant? = null
-    ): List<TimeEntry>? {
-        var urlBuilder = buildUrl.addPathSegments("me/time_entries")
-        startDate?.let {
-            urlBuilder = if (endDate == null) {
-                urlBuilder.addQueryParameter("since", (it.toEpochMilli() / 1000).toString())
-            } else {
-                urlBuilder.addQueryParameter("start_date", it.toString().substring(0..9))
-            }
-        }
-        endDate?.let {
-            urlBuilder = if (startDate == null) {
-                urlBuilder.addQueryParameter("before", (it.toEpochMilli() / 1000).toString())
-            } else {
-                urlBuilder.addQueryParameter("end_date", it.toString().substring(0..9))
-            }
-        }
-
-        val url = urlBuilder.build()
-        Log.d(TAG, "Get time entries, url = $url")
-        get(url, client!!).let { 
-             if (it != null) {
-                Log.d(TAG, "Receive time entries response, length = ${it.length}")
-                val entries = TogglJson.parseEntries(it)
-                Log.d(TAG, "Retrieve ${entries?.count()} entries, date range ${entries?.lastOrNull()?.startTime} - ${entries?.firstOrNull()?.startTime}")
-                return entries
-            }
-        }
-        return null
-    }
-
-    private suspend fun get(url: String, client: OkHttpClient): String? {
-        return url.toHttpUrlOrNull()?.let { get(it, client) }
-    }
-
-    private suspend fun get(url: HttpUrl, client: OkHttpClient): String {
-        val request: Request = Builder()
-            .url(url)
-            .build()
-
-        Log.d(TAG, "GET request to ${request.url}")
-        return handleCall(client.newCall(request))
-    }
-
-    private suspend fun post(url: String, body: RequestBody, put: Boolean = false, client: OkHttpClient): String? {
-        return url.toHttpUrlOrNull()?.let { post(it, body, put, client) }
-    }
-
-    private suspend fun post(url: HttpUrl, body: RequestBody, put: Boolean = false, client: OkHttpClient): String {
-        var builder = Builder().url(url)
-        builder = if (put) builder.put(body) else builder.post(body)
-        val request: Request = builder.build()
-
-        Log.d(TAG, "${if (put) "PUT" else "POST"} request to ${request.url}")
-        return handleCall(client.newCall(request))
-    }
-
-    private suspend fun delete(url: HttpUrl, client: OkHttpClient): String {
-        val request = Builder().url(url).delete().build()
-        Log.d(TAG, "DELETE request to ${request.url}")
-        return handleCall(client.newCall(request))
-    }
-
-    private suspend fun handleCall(call: Call): String {
+    private suspend fun execute(request: Request, client: OkHttpClient): String {
+        Log.d(TAG, "${request.method} ${request.url}")
         return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (e is UnknownHostException) {
-                        return continuation.resumeWithException(
-                            TogglApiException(context?.getString(R.string.api_error_server_connection_failed) ?:
-                                "Could not connect to server"
-                            )
-                        )
-                    }
-                    Log.e(TAG, "ERROR MAKING API REQUEST", e)
-                    return continuation.resumeWithException(e)
+                    continuation.resumeWithException(connectionError(e))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
-                    val remainingQuota = response.header("X-Toggl-Quota-Remaining")?.toIntOrNull()
-                    val resetsInSecsValue = response.header("X-Toggl-Quota-Resets-In")?.toIntOrNull()
-                    
-                    val actualResetTimestamp = resetsInSecsValue?.let {
-                        Instant.now().plusSeconds(it.toLong())
+                    // OkHttp only logs exceptions thrown here, so any which don't get passed on
+                    // would leave the caller waiting forever
+                    val body = try {
+                        response.use(::readResponse)
+                    } catch (e: IOException) {
+                        return continuation.resumeWithException(connectionError(e))
+                    } catch (e: Exception) {
+                        return continuation.resumeWithException(e)
                     }
-                    quotaListener?.onQuotaUpdated(remainingQuota, actualResetTimestamp)
-
-                    if (response.isSuccessful) {
-                        if (response.body == null) {
-                            response.close()
-                            return continuation.resumeWithException( TogglApiException(
-                                context?.getString(R.string.api_error_no_body) ?: "No body received"
-                            ))
-                        }
-                        val body = response.body!!.string()
-                        response.close()
-                        return continuation.resume(body)
-                    }
-                    
-                    Log.e(TAG, "ERROR ${response.code} FROM API SERVER")
-                    val errorBody = response.body?.string()
-                    Log.e(TAG, response.headers.toString())
-                    Log.e(TAG, errorBody ?: "no error body received")
-
-                    val exception = when (response.code) {
-                        402 -> TogglApiException(
-                            context?.getString(R.string.api_error_quota_exceeded) ?: "API quota exceeded. Please wait."
-                        )
-                        429 -> TogglApiException(
-                            context?.getString(R.string.api_error_rate_limit) ?: "Toggl rate limit (Too many requests)"
-                        )
-                        403 -> {
-                            val attemptsRemaining = response.headers["x-remaining-login-attempts"]?.toIntOrNull()
-                            val message = if (attemptsRemaining == null) {
-                                context?.getString(R.string.api_error_invalid_credentials) ?: "Invalid credentials"
-                            } else {
-                                context?.resources?.getQuantityString(
-                                    R.plurals.api_error_invalid_credentials_x_attempts_left,
-                                    attemptsRemaining,
-                                    attemptsRemaining
-                                    ) ?:
-                                "Invalid credentials. $attemptsRemaining attempts left"
-                            }
-                            TogglApiException(message)
-                        }
-                        401 -> TogglApiException(
-                            context?.getString(R.string.api_error_not_authorized) ?: "Not authorized"
-                        )
-                        else -> TogglApiException(
-                            context?.getString(R.string.api_error_http_code, response.code, errorBody ?: "") ?: "Error ${response.code}"
-                        )
-                    }
-                    response.close()
-                    return continuation.resumeWithException(exception)
+                    continuation.resume(body)
                 }
             })
         }
     }
 
+    private fun connectionError(e: IOException): TogglApiException {
+        Log.e(TAG, "Connection error", e)
+        return when (e) {
+            is UnknownHostException, is ConnectException ->
+                TogglApiException(message(R.string.api_error_server_connection_failed))
+            else -> ConnectionLostException(message(R.string.api_error_connection_lost))
+        }
+    }
+
+    private fun readResponse(response: Response): String {
+        updateQuota(response)
+        val body = response.body.string()
+        if (response.isSuccessful) return body
+
+        Log.e(TAG, "Error ${response.code} from ${response.request.method} ${response.request.url}: $body")
+        val message = when (response.code) {
+            401 -> message(R.string.api_error_not_authorized)
+            402 -> message(R.string.api_error_quota_exceeded)
+            403 -> response.header("x-remaining-login-attempts")?.toIntOrNull()?.let {
+                context?.resources?.getQuantityString(
+                    R.plurals.api_error_invalid_credentials_x_attempts_left, it, it
+                )
+            } ?: message(R.string.api_error_invalid_credentials)
+            429 -> message(R.string.api_error_rate_limit)
+            else -> message(R.string.api_error_http_code, response.code, body)
+        }
+        throw TogglApiException(message, response.code)
+    }
+
+    private fun updateQuota(response: Response) {
+        val remaining = response.header("X-Toggl-Quota-Remaining")?.toIntOrNull() ?: return
+        val resetsIn = response.header("X-Toggl-Quota-Resets-In")?.toLongOrNull()
+        quotaListener?.onQuotaUpdated(
+            isPersonal = "me" in response.request.url.pathSegments,
+            remaining = remaining,
+            resetTimestamp = resetsIn?.let { Instant.now().plusSeconds(it) }
+        )
+    }
+
+    private fun message(@StringRes id: Int, vararg args: Any): String =
+        context?.getString(id, *args) ?: "Toggl API error"
+
     companion object {
         private const val TAG = "ApiRequest"
+        const val TOGGL_API_URL = "https://api.track.toggl.com/api/v9/"
     }
 }
