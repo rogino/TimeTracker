@@ -40,7 +40,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -50,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.rioogino.timetracker.R
 import com.rioogino.timetracker.model.GodModel
 import com.rioogino.timetracker.model.Message
@@ -175,7 +176,9 @@ fun TimeEntryListPage(
 ) {
     val localContext = LocalContext.current // Use LocalContext for composable-specific context needs
     val today by remember(zoneId) { derivedStateOf { now.value.atZone(zoneId).toLocalDate() } }
-    var fromLastStop by rememberSaveable { mutableStateOf(false) }
+    var fromLastStop by remember { mutableStateOf(false) }
+    // It could be a different day when the app is next opened
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { fromLastStop = false }
 
     fun startPreset(preset: Preset) {
         start(preset, fromLastStop)
@@ -217,6 +220,16 @@ fun TimeEntryListPage(
                         Icon(Icons.Outlined.Edit, stringResource(R.string.arrange_presets))
                     }
                     OverflowMenu { close ->
+                        // Otherwise, there's a button for it in the bottom bar
+                        if (model.currentEntry != null) {
+                            DropdownMenuItem(
+                                text = { Text(text = stringResource(R.string.create_time_entry)) },
+                                onClick = {
+                                    close()
+                                    fillInPreset(Preset(""))
+                                }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(text = stringResource(R.string.logout)) },
                             onClick = logout

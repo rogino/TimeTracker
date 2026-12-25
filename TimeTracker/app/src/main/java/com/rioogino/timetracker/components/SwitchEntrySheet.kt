@@ -148,7 +148,7 @@ private fun Choice(title: String, explanation: String, button: @Composable (cont
     }
 }
 
-/// Such as "+5", which is read out as "5 minutes later"
+/// Such as "+5", which is read out as "5 minutes more"
 @Composable
 fun ChangeInMinutes(minutes: Long) {
     val count = Math.abs(minutes).toInt()

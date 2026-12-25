@@ -314,6 +314,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onRestart() {
+        super.onRestart()
+        // Undoing something from a while ago is probably a mistake
+        vm.message?.let(vm::dismissMessage)
+    }
+
     override fun onStart() {
         super.onStart()
         handler.post(updateTask)

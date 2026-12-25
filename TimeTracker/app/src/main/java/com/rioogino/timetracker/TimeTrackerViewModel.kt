@@ -416,12 +416,7 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         val running = model.currentEntry ?: return requestStart(preset)
         val entry = preset.toEntry(time)
         updateFromList(starting = entry) {
-            val stopped = try {
-                update(running.copy(endTime = entry.startTime), running)
-            } catch (err: TogglApiException) {
-                keepForLater(entry)
-                throw err
-            }
+            val stopped = update(running.copy(endTime = entry.startTime), running)
             val started = createOrKeep(entry)
             showMessage(
                 text(R.string.message_switched, nameOf(stopped), nameOf(started)),
@@ -464,13 +459,9 @@ class TimeTrackerViewModel @JvmOverloads constructor(
         return try {
             create(entry, session)
         } catch (err: TogglApiException) {
-            keepForLater(entry, session)
+            failedEdits.add(FailedEdit(session, entry, original = null))
             throw err
         }
-    }
-
-    private fun keepForLater(entry: TimeEntry, session: Any = Any()) {
-        failedEdits.add(FailedEdit(session, entry, original = null))
     }
 
     private suspend fun update(entry: TimeEntry, original: TimeEntry): TimeEntry =

@@ -316,6 +316,16 @@ class TimeTrackerViewModelTest {
     }
 
     @Test
+    fun switchingChangesNothingIfStoppingFails() {
+        val running = startFromLastStop()
+        toggl.failure = { if (it.startsWith("PUT")) Failure.REFUSE else null }
+        vm.switchTo(preset, now.minusSeconds(300))
+        waitUntilIdle()
+        assertEquals(running, toggl.running.single())
+        assertFalse(vm.canReopenFailedEdit)
+    }
+
+    @Test
     fun aFailedSwitchKeepsWhatWasToBeStarted() {
         val running = startFromLastStop()
         toggl.failure = { if (it.startsWith("POST")) Failure.REFUSE else null }

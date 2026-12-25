@@ -257,8 +257,8 @@ private fun Shortcuts(
             if (state.field == TimeField.END && canKeepRunning) {
                 Shortcut(stringResource(R.string.keep_running)) { state.setTime(null) }
             }
-            if (!state.is24Hour) Shortcut(stringResource(R.string.switch_am_pm), state::switchAmPm)
             if (state.field == TimeField.START || !entry.isOngoing) {
+                if (!state.is24Hour) Shortcut(stringResource(R.string.switch_am_pm), state::switchAmPm)
                 Shortcut(onClick = { showDatePicker = true }, modifier = Modifier) {
                     Icon(Icons.Default.DateRange, stringResource(R.string.select_date))
                 }

@@ -150,7 +150,7 @@ private fun PresetListItem(
         modifier = Modifier
             .zIndex(if (isDragged) 1f else 0f)
             .graphicsLayer { translationY = offset }
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 customActions = listOfNotNull(
                     if (index > 0) CustomAccessibilityAction(moveUp) { move(index, index - 1); true } else null,
                     if (index < lastIndex) CustomAccessibilityAction(moveDown) { move(index, index + 1); true } else null
