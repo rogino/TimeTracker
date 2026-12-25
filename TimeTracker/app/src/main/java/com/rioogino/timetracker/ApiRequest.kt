@@ -1,13 +1,11 @@
 package com.rioogino.timetracker
 
-// import com.beust.klaxon.Json // No longer needed
 import android.content.Context
 import android.util.Log
-import com.beust.klaxon.Klaxon
-import com.rioogino.timetracker.model.DateTimeConverter
 import com.rioogino.timetracker.model.Me
 import com.rioogino.timetracker.model.Project
 import com.rioogino.timetracker.model.TimeEntry
+import com.rioogino.timetracker.model.TogglJson
 import com.rioogino.timetracker.model.TogglTag
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -88,15 +86,12 @@ class ApiRequest {
             .host(domain.removePrefix("https://"))
             .addPathSegments(rootPath)
 
-    private val jsonConverter: Klaxon
-      get() = Klaxon().converter(DateTimeConverter)
-
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     suspend fun getTags(): List<TogglTag>? {
         Log.d(TAG, "Get tags for user")
         get("${domain}/${rootPath}/me/tags", client!!)?.let {
-            val tags = jsonConverter.parseArray<TogglTag>(it)
+            val tags = TogglJson.parseTags(it)
             Log.d(TAG, "Get ${tags?.count()} tags projects for user")
             return tags
         }
@@ -110,7 +105,7 @@ class ApiRequest {
     suspend fun getProjects(): List<Project>? {
         Log.d(TAG, "Get projects for workspace $workspaceId")
         get("${domain}/${rootPath}/workspaces/${workspaceId}/projects", client!!)?.let {
-            val projects = jsonConverter.parseArray<Project>(it)
+            val projects = TogglJson.parseProjects(it)
             Log.d(TAG, "Get ${projects?.count()} projects from workspace $workspaceId")
             return projects
         }
@@ -121,7 +116,7 @@ class ApiRequest {
         Log.d(TAG, "Get current time entry")
         get("${domain}/${rootPath}/me/time_entries/current", client!!)?.let {
             if (it != "null") {
-                val entry = jsonConverter.parse<TimeEntry>(it)
+                val entry = TogglJson.parseEntry(it)
                 Log.d(TAG, "Get current time entry(id = ${entry?.id})")
                 return entry
             }
@@ -142,10 +137,9 @@ class ApiRequest {
             .addPathSegments("workspaces/${workspaceId}/time_entries/${entry.id}")
             .build()
         Log.d(TAG, "Update time entry(id=${entry.id})")
-        Log.d(TAG, jsonConverter.toJsonString(entry))
-        post(url, jsonConverter.toJsonString(entry).toRequestBody(jsonType), put = true, client!!)?.let {
+        post(url, TogglJson.createPayload(entry, workspaceId!!).toRequestBody(jsonType), put = true, client!!)?.let {
             Log.d(TAG, it)
-            val updatedEntry = jsonConverter.parse<TimeEntry>(it)
+            val updatedEntry = TogglJson.parseEntry(it)
             Log.d(TAG, "Time entry(id=${updatedEntry?.id}) updated")
             return updatedEntry
         }
@@ -153,15 +147,13 @@ class ApiRequest {
     }
 
     suspend fun newTimeEntry(entry: TimeEntry): TimeEntry? {
-        if (entry.workspaceId == null) {
-            entry.workspaceId = workspaceId ?: defaultWorkspaceId 
-        }
+        val entryWorkspaceId = entry.workspaceId ?: workspaceId!!
         var url = buildUrl
-            .addPathSegments("workspaces/${entry.workspaceId}/time_entries")
+            .addPathSegments("workspaces/${entryWorkspaceId}/time_entries")
             .build()
-        Log.d(TAG, "Create time entry in workspace ${entry.workspaceId}")
-        post(url, jsonConverter.toJsonString(entry).toRequestBody(jsonType), put = false, client!!)?.let {
-            val createdEntry = jsonConverter.parse<TimeEntry>(it)
+        Log.d(TAG, "Create time entry in workspace $entryWorkspaceId")
+        post(url, TogglJson.createPayload(entry, entryWorkspaceId).toRequestBody(jsonType), put = false, client!!)?.let {
+            val createdEntry = TogglJson.parseEntry(it)
             Log.d(TAG, "Time entry(id = ${createdEntry?.id}) created")
             return createdEntry
         }
@@ -180,7 +172,7 @@ class ApiRequest {
         Log.d(TAG, "Authenticate user with email=$email")
         try {
             get(url, tempClient)?.let { body ->
-                return jsonConverter.parse<Me>(body)?.also {
+                return TogglJson.parseMe(body)?.also {
                     this.apiKey = it.apiToken
                     this.defaultWorkspaceId = it.defaultWorkspaceId
                     Log.d(TAG, "User authenticated, set workspace to ${it.defaultWorkspaceId}")
@@ -235,7 +227,7 @@ class ApiRequest {
         get(url, client!!).let { 
              if (it != null) {
                 Log.d(TAG, "Receive time entries response, length = ${it.length}")
-                val entries = jsonConverter.parseArray<TimeEntry>(it)
+                val entries = TogglJson.parseEntries(it)
                 Log.d(TAG, "Retrieve ${entries?.count()} entries, date range ${entries?.lastOrNull()?.startTime} - ${entries?.firstOrNull()?.startTime}")
                 return entries
             }

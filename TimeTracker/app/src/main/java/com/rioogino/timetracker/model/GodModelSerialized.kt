@@ -2,7 +2,8 @@ package com.rioogino.timetracker.model
 
 import android.content.Context
 import android.util.Log
-import com.beust.klaxon.Klaxon
+import com.beust.klaxon.JsonArray
+import com.beust.klaxon.JsonObject
 import com.rioogino.timetracker.TAG
 import com.rioogino.timetracker.minusDays
 import kotlinx.coroutines.Dispatchers
@@ -39,10 +40,26 @@ class GodModelSerialized(
         return model
     }
 
+    fun toJsonString(): String = JsonObject(
+        mapOf(
+            "tags" to JsonArray(tags.toList()),
+            "projects" to JsonArray(projects.map(TogglJson::projectToJson)),
+            "entries" to JsonArray(entries.map(TogglJson::entryToJson))
+        )
+    ).toJsonString()
+
     companion object {
+        fun fromJsonString(json: String): GodModelSerialized? {
+            val root = TogglJson.parseObject(json) ?: return null
+            return GodModelSerialized(
+                tags = (root["tags"] as? JsonArray<*>).orEmpty().filterIsInstance<String>(),
+                projects = TogglJson.projectsFrom(root["projects"]),
+                entries = TogglJson.entriesFrom(root["entries"])
+            )
+        }
+
         val FILE_NAME = "model.json"
         val MAX_ENTRY_AGE: Long = 3
-        val jsonConverter = Klaxon().converter(DateTimeConverter)
 
         suspend fun saveModelToFile(context: Context, model: GodModel) {
             var newModel: GodModelSerialized
@@ -59,7 +76,7 @@ class GodModelSerialized(
         suspend fun saveModelToFile(context: Context, model: GodModelSerialized) {
             withContext(Dispatchers.IO) {
                 Log.d(TAG, "Serializing model to JSON")
-                val serialized = jsonConverter.toJsonString(model)
+                val serialized = model.toJsonString()
                 Log.d(TAG, "Finished serializing model to JSON (len ${serialized.length})")
                 var file: FileOutputStream? = null
                 try {
@@ -85,7 +102,7 @@ class GodModelSerialized(
                 try {
                     Log.d(TAG, "Reading $FILE_NAME from disk")
                     file = context.openFileInput(FILE_NAME)
-                    val newModel = jsonConverter.parse<GodModelSerialized>(file)
+                    val newModel = fromJsonString(file.bufferedReader().readText())
                     Log.d(TAG, "Finished reading $FILE_NAME from disk")
                     if (newModel == null) return@withContext;
 

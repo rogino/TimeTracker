@@ -43,6 +43,10 @@ android {
     composeOptions {
         kotlinCompilerExtensionVersion compose_compiler_version
     }
+    testOptions {
+        // Lets unit tests run code which logs
+        unitTests.returnDefaultValues = true
+    }
     packagingOptions {
         resources {
             excludes += '/META-INF/{AL2.0,LGPL2.1}'
