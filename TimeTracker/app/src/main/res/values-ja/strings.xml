@@ -73,4 +73,14 @@
     <string name="error_original_not_deleted">元の入力を削除できませんでした。重複を避けるため削除してください。</string>
     <string name="load_older_entries">過去の入力を読み込む</string>
     <string name="keep_running">計測を続ける</string>
+    <string name="duration">所要時間</string>
+    <string name="hours">時間</string>
+    <string name="minutes">分</string>
+    <string name="duration_changes_start">計測中のため、開始時刻が変わります。</string>
+    <string name="duration_changes_end">終了時刻が変わります。</string>
+    <string name="error_no_start_time">開始時刻を設定してください。</string>
+    <string name="error_end_before_start">終了時刻は開始時刻より後にしてください。</string>
+    <string name="error_start_in_future">開始時刻を未来にすることはできません。</string>
+    <string name="confirm_delete_time_entry">この入力を削除しますか？</string>
+    <string name="delete">削除</string>
 </resources>

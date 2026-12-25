@@ -47,4 +47,13 @@ class TimeSelectionTest {
         assertEquals(at(today, "08:00"), endAt("08:00", today, at(today, "09:00"), now))
         assertEquals(at(today, "11:00"), endAt("11:00", today, at(today, "09:00"), now))
     }
+
+    @Test
+    fun reasonsATimeCantBeSaved() {
+        val now = at(today, "10:00")
+        assertEquals(null, timeError(now, null, now.minusMillis(900)))
+        assertEquals(null, timeError(at(today, "09:00"), now, now))
+        assertEquals(R.string.error_start_in_future, timeError(at(today, "10:05"), null, now))
+        assertEquals(R.string.error_end_before_start, timeError(at(today, "09:00"), at(today, "08:00"), now))
+    }
 }

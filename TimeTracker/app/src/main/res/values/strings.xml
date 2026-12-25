@@ -74,4 +74,14 @@
     <string name="error_original_not_deleted">The original entry could not be deleted. Delete it to avoid counting it twice.</string>
     <string name="load_older_entries">Load older entries</string>
     <string name="keep_running">Keep running</string>
+    <string name="duration">Duration</string>
+    <string name="hours">Hours</string>
+    <string name="minutes">Minutes</string>
+    <string name="duration_changes_start">This entry is still running, so its start time will change.</string>
+    <string name="duration_changes_end">The end time will change.</string>
+    <string name="error_no_start_time">Set a start time.</string>
+    <string name="error_end_before_start">The end time must be after the start time.</string>
+    <string name="error_start_in_future">The start time can\'t be in the future.</string>
+    <string name="confirm_delete_time_entry">Delete this time entry?</string>
+    <string name="delete">Delete</string>
 </resources>

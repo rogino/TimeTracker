@@ -8,19 +8,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +52,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -63,6 +66,7 @@ import com.rioogino.timetracker.model.TimeEntryObservable
 import com.rioogino.timetracker.model.mockModel
 import com.rioogino.timetracker.resolveEndTime
 import com.rioogino.timetracker.resolveStartTime
+import com.rioogino.timetracker.timeError
 import com.rioogino.timetracker.ui.theme.AppTheme
 import java.time.Clock
 import java.time.Instant
@@ -84,7 +88,9 @@ fun EditEntryPage(
     modifier: Modifier = Modifier
 ) {
     val entry = model.currentlyEditedEntry
-    val canSave = entry.startTime != null && entry.startTime!!.isBefore(entry.endTime ?: now.value)
+    val timeError by remember(entry) {
+        derivedStateOf { timeError(entry.startTime, entry.endTime, now.value) }
+    }
     val focusManager = LocalFocusManager.current
 
     BackHandler(onBack = goBack)
@@ -111,7 +117,7 @@ fun EditEntryPage(
                             focusManager.clearFocus()
                             save()
                         },
-                        enabled = canSave && !isSaving,
+                        enabled = timeError == null && !isSaving,
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.primary,
                             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -135,14 +141,17 @@ fun EditEntryPage(
             zoneId = zoneId,
             allowEditing = !isSaving,
             isSaving = isSaving,
+            timeError = timeError?.let { stringResource(it) },
             isCurrentOrNewestTimeEntry = entry.isOngoing || model.mostRecentEntry?.id == entry.id,
             wasRunning = model.currentlyEditedEntrySaveState?.isOngoing != false,
             stopEntry = stopEntry,
             continueEntry = continueEntry,
             deleteEntry = deleteEntry,
+            contentPadding = contentPadding,
             modifier = modifier
-                .padding(contentPadding)
                 .padding(scaffoldPaddingValues)
+                .consumeWindowInsets(scaffoldPaddingValues)
+                .imePadding()
         )
     }
 }
@@ -158,15 +167,37 @@ fun EditEntryView(
     zoneId: ZoneId = Clock.systemDefaultZone().zone,
     allowEditing: Boolean = true,
     isSaving: Boolean = false,
+    timeError: String? = null,
     isCurrentOrNewestTimeEntry: Boolean = false,
     /// If it's a new entry, or one which hadn't ended before it was edited
     wasRunning: Boolean = true,
     stopEntry: () -> Unit = {},
     continueEntry: () -> Unit = {},
     deleteEntry: () -> Unit = {},
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.confirm_delete_time_entry)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        deleteEntry()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
 
     val selectedRowColor = blendColors(
         MaterialTheme.colorScheme.primaryContainer,
@@ -174,10 +205,10 @@ fun EditEntryView(
         0.2f
     )
     Column(
-        modifier = Modifier
-            .verticalScroll(state = rememberScrollState(), enabled = true)
-            .padding(horizontal = 16.dp)
-            .then(modifier), 
+        modifier = modifier
+            .verticalScroll(state = rememberScrollState())
+            .padding(contentPadding)
+            .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -259,10 +290,21 @@ fun EditEntryView(
             allowEditing = allowEditing,
         )
 
+        EditDurationView(entry = entry, now = now, allowEditing = allowEditing)
+
+        if (timeError != null) {
+            Text(
+                text = timeError,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             if (entry.id != null) {
                 Button(
-                    onClick = deleteEntry,
+                    onClick = { confirmDelete = true },
                     enabled = allowEditing,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -272,7 +314,7 @@ fun EditEntryView(
             if (entry.id != null && isCurrentOrNewestTimeEntry && !entry.isOngoing) {
                 Button(
                     onClick = continueEntry,
-                    enabled = allowEditing,
+                    enabled = allowEditing && timeError == null,
                 ) {
                     Text(stringResource(R.string.continue_time_entry))
                 }
@@ -280,19 +322,12 @@ fun EditEntryView(
             if (entry.isOngoing) {
                 Button(
                     onClick = stopEntry,
-                    enabled = allowEditing,
+                    enabled = allowEditing && timeError == null,
                 ) {
                     Text(stringResource(R.string.stop_time_entry))
                 }
             }
         }
-
-        Spacer(
-            modifier = Modifier.padding(
-                bottom = WindowInsets.navigationBars.asPaddingValues()
-                    .calculateBottomPadding()
-            )
-        )
     }
 }
 
@@ -331,7 +366,7 @@ fun SelectProjectDropdown(
         onExpandedChange = { listOpen.value = !expanded }, 
         modifier = Modifier.fillMaxWidth()
     ) {
-        val projectsAndNull = remember(projects) { mutableListOf<Project?>(null).apply { addAll(projects.values.sortedBy { it.name }) } }
+        val projectsAndNull = listOf<Project?>(null) + projects.values.sortedBy { it.name.lowercase() }
         val selectedProject = projects[selectedProjectId]
 
         OutlinedTextField(
@@ -399,7 +434,8 @@ fun SelectTagsDropdown(
         onExpandedChange = { listOpen.value = !expanded },
         modifier = Modifier.fillMaxWidth()
     ) {
-        val sortedAllTags = remember(allTags) { allTags.sorted() }
+        // The entry may have tags which have since been deleted
+        val sortedAllTags = (allTags + selectedTags).distinct().sortedBy { it.lowercase() }
 
         OutlinedTextField(
             value = if (selectedTags.isNotEmpty()) selectedTags.joinToString() else stringResource(R.string.no_tags_selected),

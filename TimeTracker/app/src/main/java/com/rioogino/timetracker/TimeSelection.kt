@@ -2,6 +2,7 @@ package com.rioogino.timetracker
 
 import android.content.Context
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -35,4 +36,14 @@ fun resolveEndTime(date: LocalDate, time: LocalTime, start: Instant?, now: Insta
 
     return listOf(0L, -1L, 1L).map(::onDay).firstOrNull { (start == null || it > start) && it <= now }
         ?: onDay(0)
+}
+
+/// Why an entry with these times can't be saved, or null if it can
+@StringRes
+fun timeError(start: Instant?, end: Instant?, now: Instant): Int? = when {
+    start == null -> R.string.error_no_start_time
+    end != null && end < start -> R.string.error_end_before_start
+    // Entries can start at the current second, but `now` is only updated every second
+    end == null && start > now.plusSeconds(2) -> R.string.error_start_in_future
+    else -> null
 }
